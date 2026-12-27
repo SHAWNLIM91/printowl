@@ -1,0 +1,21 @@
+printowl — local monitoring for the Bambu Lab P1S
+Copyright (C) 2026 SHAWNLIM91 and printowl contributors
+SPDX-License-Identifier: GPL-3.0-only
+
+You may redistribute and modify printowl under version 3 of the GNU
+General Public License as published by the Free Software Foundation.
+It is provided without warranty, including any implied warranty of
+merchantability or fitness for a particular purpose. See LICENSE for
+the complete terms or visit https://www.gnu.org/licenses/gpl-3.0.html.
+
+Project and corresponding source for each release
+https://github.com/SHAWNLIM91/printowl/releases
+
+This notice covers the project's own software and documentation.
+Third-party names, marks and materials remain with their respective
+owners. This is an independent project with no Bambu Lab affiliation.
+Windows installation packages include the CPython runtime with its
+own license in runtime/LICENSE.txt. Other components, including optional
+model weights, are subject to their own terms. The standard releases do
+not include Obico or Qwen weights, third-party datasets or printer
+certificates. See the repository's THIRD_PARTY.md for details.

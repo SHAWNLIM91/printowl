@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="ko"><meta charset="utf-8"><title>printowl | 집에 두는 P1S 상시 서버 설치와 사용법</title>
+<style>
+@page{size:A4;margin:0}
+*{box-sizing:border-box}body{margin:0;color:#203235;background:#fff;font-family:-apple-system,"Apple SD Gothic Neo",system-ui,sans-serif;-webkit-print-color-adjust:exact;word-break:keep-all}
+article{width:210mm;height:297mm;padding:13mm 16mm 15mm;position:relative;break-after:page}article:last-child{break-after:auto}
+header,footer{display:flex;align-items:center;gap:9px}header{padding-bottom:16px;border-bottom:1.5px solid #c7dad6;font-size:23px;letter-spacing:-1px;font-weight:800}header img{width:32px}
+header span,footer span{margin-left:auto;color:#577770;font-size:12.5px;letter-spacing:1.5px;font-weight:660}footer{position:absolute;bottom:11mm;left:16mm;right:16mm;border-top:1px solid #c7dad6;padding-top:11px;font-size:13px}
+strong{font-weight:700}a{color:#27695b;text-decoration:underline;text-underline-offset:3px}h1,h2,p{margin:0}h1{font-size:35px;letter-spacing:-1.6px;line-height:1.22;margin:22px 0 10px}p{font-size:16px;line-height:1.55;letter-spacing:-.25px;color:#3b4e51}p.intro{font-size:17px;margin-bottom:19px}
+figure{margin:18px 0 23px}figure img{width:100%;border-radius:14px;display:block}figcaption{text-align:right;font-size:12px;color:#56696b;margin-top:7px}
+section{display:grid;grid-template-columns:45px 1fr;gap:13px;margin:23px 0 0}section>em{font:bold 18px/42px -apple-system,system-ui;text-align:center;width:42px;height:42px;border-radius:13px;color:#0c624f;background:#dff3eb}
+h2{font-size:21px;line-height:1.35;margin:3px 0 6px;letter-spacing:-.6px}code,pre{font-family:Menlo,monospace}code{font-size:.88em;color:#534276}
+pre{padding:14px 17px;border-radius:10px;background:#172d30;color:#d0f7ea;font-size:13.5px;line-height:1.65;margin:11px 0;white-space:pre-wrap;word-break:normal}
+.note{margin-top:25px;background:#f2eef9;border-left:4px solid #9370bf;border-radius:0 12px 12px 0;padding:15px 18px} .note strong{color:#56347d}
+.flow{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:15px 0}.flow b{background:#e4f3ee;color:#135d4c;text-align:center;flex:1;padding:13px 2px;border-radius:10px;font-size:15px;line-height:1.55}.flow small{font-size:12px;font-weight:500}.flow i{font-style:normal;color:#508079}
+ol{list-style:none;margin:11px 0 0;padding:0}li{padding:10px 3px;border-top:1px solid #d9e6e4;display:flex;font-size:15px;line-height:1.5;gap:15px}li b{width:135px;flex-shrink:0;color:#205c51}article:nth-child(2) section{margin-top:16px}article:nth-child(2) .note{margin-top:12px}
+article:last-of-type section{margin-top:15px}article:last-of-type .note{margin-top:16px}article:last-of-type figure{margin-bottom:14px}
+</style>
+<article>
+<header><img src="../guardian/fixtures/ui/pictogram.svg">printowl<span>01 &nbsp; / &nbsp; HOME NETWORK</span></header>
+<h1>집에 수집 서버 한 대 두기</h1>
+<p class="intro">집 PC가 P1S의 상태와 영상을 받아 둡니다. 외출할 때는 Mac이나 iPhone으로 이 PC에 연결합니다. 대시보드를 닫아도 PC가 깨어 있으면 수집이 계속됩니다.</p>
+<figure><img src="../assets/portfolio/server-map.svg"><figcaption>집 안의 장비와 집 밖의 앱을 잇는 비공개 연결</figcaption></figure>
+<section><em>01</em><div><h2>항상 켜 둘 PC를 정합니다</h2><p>실기에는 인텔 맥북의 Boot Camp Windows를 사용했습니다. 새로 구성한다면 보안 업데이트를 받는 Windows x64 PC를 준비하세요. 전원에 연결하고 절전과 덮개 동작을 확인합니다. 화면은 꺼도 됩니다.</p></div></section>
+<section><em>02</em><div><h2>집 네트워크에서 프린터를 확인합니다</h2><p>PC를 P1S와 같은 공유기에 유선 또는 Wi-Fi로 연결합니다. Bambu Studio에서 P1S를 확인하고 프린터의 사설 IP, 일련번호와 LAN Access Code를 준비합니다. 입력은 집 PC에서만 합니다.</p></div></section>
+<section><em>03</em><div><h2>서로 연결할 기기를 준비합니다</h2><p>집 PC, Mac, iPhone에서 같은 소유자 계정으로 Tailscale에 로그인합니다. 첫 설치를 위해 PC에 Git과 Python 3.9 이상도 설치합니다. 프린터에 직접 연결하는 printowl은 한 대만 실행하세요.</p></div></section>
+<p class="note"><strong>개인 정보 보호</strong>　공유기 포트포워딩과 Tailscale Funnel은 사용하지 않습니다. 기기 이름과 네트워크 이름은 HTTPS 인증서 발급 시 공개 로그에 남을 수 있습니다.</p>
+<footer><a href="https://github.com/SHAWNLIM91/printowl">프로젝트 보기 ↗</a><span>printowl &nbsp; 0.3.0 &nbsp; / &nbsp; 1 of 7</span></footer>
+</article>
+<article>
+<header><img src="../guardian/fixtures/ui/pictogram.svg">printowl<span>02 &nbsp; / &nbsp; WINDOWS</span></header>
+<h1>Windows가 켜지면 서버 시작하기</h1>
+<p class="intro">처음 설치하는 PC에서만 진행합니다. 기존 서버는 <a href="https://github.com/SHAWNLIM91/printowl/blob/main/docs/ALWAYS_ON.md#update">업데이트 절차</a>를 따르세요.</p>
+<div class="flow"><b>GitHub 소스<br><small>SHAWNLIM91 / printowl</small></b><i>→</i><b>첫 설치 폴더<br><small>dist / printowl-windows</small></b><i>→</i><b>부팅 시 실행<br><small>PrintowlServer</small></b></div>
+<section><em>04</em><div><h2>설치 전 두 항목을 확인합니다</h2><p>PowerShell에서 인증서가 True이고 Serve의 8443이 비어 있는지 확인합니다.</p>
+<pre>Test-Path "$env:ProgramFiles\Bambu Studio\resources\cert\printer.cer"
+&amp; "$env:ProgramFiles\Tailscale\tailscale.exe" serve status</pre>
+<p>False이면 Bambu Studio 설치 폴더에서 printer.cer의 위치를 확인하세요.</p></div></section>
+<section><em>05</em><div><h2>설치 폴더를 만들고 실행합니다</h2>
+<pre>git clone https://github.com/SHAWNLIM91/printowl.git
+Set-Location .\printowl
+py -3 packaging\windows\build_install.py</pre>
+<p>탐색기에서 <code>dist\printowl-windows\Install-Printowl.cmd</code>를 엽니다. 권한을 승인하고 프린터 IP, 일련번호, LAN Access Code를 입력하세요.</p></div></section>
+<section><em>06</em><div><h2>화면에 나온 집 PC의 주소를 보관합니다</h2><p><b>Private printowl address</b> 뒤에 나오는 본인 주소를 저장합니다. 아래는 예시입니다.</p>
+<pre>https://home-pc.example-tailnet.ts.net:8443</pre></div></section>
+<p class="note"><strong>포트 구별</strong>　8765는 집 PC 안에서 설정하는 화면입니다. 외부 앱은 HTTPS 8443으로 접속하고, Tailscale Serve가 이 요청을 로컬 8770으로 전달합니다. 주소 예시를 그대로 입력하면 연결되지 않습니다.</p>
+<footer><a href="https://github.com/SHAWNLIM91/printowl/blob/main/docs/ALWAYS_ON.md">설치 명령과 점검 순서 ↗</a><span>printowl &nbsp; 0.3.0 &nbsp; / &nbsp; 2 of 7</span></footer>
+</article>
+<article>
+<header><img src="../guardian/fixtures/ui/pictogram.svg">printowl<span>03 &nbsp; / &nbsp; MAC + IPHONE</span></header>
+<h1>두 기기에서 같은 작업 확인하기</h1>
+<figure><img src="../assets/portfolio/printowl-overview.png"><figcaption>합성 데이터로 시연한 Mac 원격 대시보드와 iPhone 화면</figcaption></figure>
+<section><em>07</em><div><h2>집 PC에서 최신 데이터 확인</h2><p><code>http://127.0.0.1:8765/?view=print</code>를 엽니다. 상태 수신 시각과 카메라가 각각 갱신되는지 봅니다. 출력 중이면 Bambu Studio의 작업명과 진행률을 비교합니다.</p></div></section>
+<section><em>08</em><div><h2>Mac과 iPhone에 같은 HTTPS 주소 저장</h2><p>Mac은 <b>연결 → 원격 모니터 설정… → 저장</b> 후 앱을 다시 엽니다. iPhone은 <b>설정 → Tailscale HTTPS 주소 → 주소 저장</b>을 누릅니다. 앱이 없으면 Tailscale을 연결하고 브라우저에서 같은 주소로 접속해 봅니다.</p></div></section>
+<section><em>09</em><div><h2>외출하기 전에 셀룰러로 검증</h2><p>iPhone의 Wi-Fi만 끄고 Tailscale은 켜 둡니다. 상태와 카메라를 다시 확인합니다. 다음에 집 PC를 재부팅할 때 Windows 로그인 전에도 같은 검사를 합니다. 출력 중에는 서버를 재부팅하지 마세요.</p></div></section>
+<footer><a href="https://github.com/SHAWNLIM91/printowl/blob/main/docs/ALWAYS_ON.md#clients">Mac 빌드 ↗</a>　<a href="https://github.com/SHAWNLIM91/printowl/blob/main/ios/README.md">iPhone 빌드 ↗</a><span>printowl &nbsp; 0.3.0 &nbsp; / &nbsp; 3 of 7</span></footer>
+</article>
+<article>
+<header><img src="../guardian/fixtures/ui/pictogram.svg">printowl<span>04 &nbsp; / &nbsp; ALERTS + CHECKS</span></header>
+<h1>경고를 받으면 확인할 것</h1>
+<p class="intro">Vision과 잠금 화면 알림은 선택 사항입니다. 설치 명령은 <a href="https://github.com/SHAWNLIM91/printowl/blob/main/docs/ALWAYS_ON.md#alerts">설정 안내</a>에서 복사할 수 있습니다. 실제 출력은 사용자가 Bambu Studio 또는 Handy에서 조작합니다.</p>
+<div class="flow"><b>같은 작업<br><small>두 프레임에서 의심</small></b><i>→</i><b>ntfy 알림<br><small>5분 간격 · 최대 6회</small></b><i>→</i><b>사용자 확인<br><small>영상과 상태 점검</small></b></div>
+<section><em>10</em><div><h2>로컬 판독을 먼저 확인합니다</h2><p>집 PC에 지정된 Ollama와 모델을 설치합니다. 출력 중에 새 프레임과 판독 결과가 각각 갱신되는지 확인하세요. 같은 작업의 서로 다른 연속 두 장에서 120초 안에 충분히 선명한 이상 징후가 보여야 사건을 엽니다.</p></div></section>
+<section><em>11</em><div><h2>잠금 화면 수신을 시험합니다</h2><p>집 PC에 ntfy 설정을 저장하고 서버를 다시 연 뒤, iPhone에서 집 PC 주소 뒤에 <code>/setup/ntfy</code>를 붙여 엽니다. 표시된 토픽을 ntfy 앱에서 구독합니다. printowl을 닫고 화면을 잠근 뒤 Mac에서 테스트 알림을 보냅니다.</p></div></section>
+<section><em>12</em><div><h2>실제 경고가 오면 영상을 봅니다</h2><p>정상 출력이면 <strong>출력 → 정상으로 표시 → 확인</strong>을 눌러 해당 경고를 종료합니다. 경고 사진과 정상 예시 사용법은 6쪽에 있습니다.</p></div></section>
+<p class="note"><strong>알림 전용</strong>　30분이 지나도 P1S를 자동 일시정지하지 않습니다. 카메라의 시야와 판독 속도에는 한계가 있습니다. 무인 출력의 안전을 보장하지 않습니다.</p>
+<ol><li><b>외부에서 안 열림</b>집 PC 절전, Tailscale 로그인, Serve의 8443 → 8770을 확인합니다.</li><li><b>영상만 끊김</b>중복 수집기를 종료하고 프레임 수신 시각을 확인합니다.</li><li><b>알림이 안 옴</b>최신 판독, 구독 토픽, iPhone 알림 허용과 집중 모드를 확인합니다.</li></ol>
+<footer><a href="https://github.com/SHAWNLIM91/printowl/blob/main/docs/ALWAYS_ON.md#trouble">연결과 알림 문제 해결 ↗</a><span>printowl &nbsp; 0.3.0 &nbsp; / &nbsp; 4 of 7</span></footer>
+</article>
+<article>
+<header><img src="../guardian/fixtures/ui/pictogram.svg">printowl<span>05 &nbsp; / &nbsp; MULTIPLE PRINTERS</span></header>
+<h1>P1S를 여러 대 연결하려면</h1>
+<p class="intro">서버와 접속 주소는 한 개면 됩니다. 각 앱에서 서로 다른 기기를 선택할 수 있습니다. 한 대만 사용한다면 추가 설정 없이 기존 기록을 그대로 볼 수 있습니다.</p>
+<figure><img src="../assets/portfolio/multiple-printers.png"><figcaption>별도 합성 입력으로 확인한 원격 대시보드와 iPhone 시뮬레이터</figcaption></figure>
+<section><em>13</em><div><h2>서버에서 프린터를 추가합니다</h2><p>집 Windows PC의 <code>http://127.0.0.1:8765/?view=settings</code> 또는 Mac 로컬 앱의 설정을 엽니다. <strong>프린터 추가</strong>에 표시 이름, 사설 IP, 일련번호, LAN Access Code를 입력하고 카메라 사용 여부를 정합니다.</p></div></section>
+<section><em>14</em><div><h2>화면 상단에서 기기를 선택합니다</h2><p>Mac은 상단 선택 메뉴, iPhone은 printowl 아래의 기기 이름을 누릅니다. 각 기기의 진행률과 카메라 장면을 Bambu Studio와 대조합니다. 스풀이나 정비를 기록하기 전에도 선택한 이름을 확인하세요.</p></div></section>
+<section><em>15</em><div><h2>경고가 뜬 프린터를 확인합니다</h2><p>목록에서 경고가 있는 기기를 선택합니다. 영상을 보고 정상이라면 해당 사건만 정상으로 표시하세요. 다른 프린터는 계속 감시합니다. 연결을 해제해도 저장된 기록은 남습니다.</p></div></section>
+<p class="note"><strong>검증 범위</strong>　동시 수집은 모의 장비로, 실기 연결은 P1S 한 대로 확인했습니다. 여러 대를 감시하면 서버의 영상 판독이 늦어질 수 있습니다.</p>
+<footer><a href="https://github.com/SHAWNLIM91/printowl/blob/main/docs/ALWAYS_ON.md#multiple">여러 대 등록과 백업 ↗</a><span>printowl &nbsp; 0.3.0 &nbsp; / &nbsp; 5 of 7</span></footer>
+</article>
+<article>
+<header><img src="../guardian/fixtures/ui/pictogram.svg">printowl<span>06 &nbsp; / &nbsp; VISION REVIEW</span></header>
+<h1>오탐 사진으로 다음 판독 돕기</h1>
+<p class="intro">휴대폰 앱을 닫아도 집 서버가 경고를 관리합니다. 집 서버와 Mac은 0.3.0, iPhone은 0.3.0 빌드 12로 업데이트하고, 경고가 오면 해당 프린터의 <strong>출력</strong> 탭을 여세요.</p>
+<div class="flow"><b>0분<br><small>경고 확정 · 첫 알림</small></b><i>→</i><b>5 · 10 · 15 · 20 · 25분<br><small>이상이 지속되면 반복</small></b><i>→</i><b>30분<br><small>남은 경고 재검사</small></b></div>
+<section><em>16</em><div><h2>경고 사진과 현재 영상을 비교하세요</h2><p>경고 발생 당시의 사진은 실시간 영상과 다를 수 있습니다. 출력물 주변에 느슨한 필라멘트가 쌓이는지 확인하세요. 발송 횟수는 알림 서비스가 수락한 횟수입니다.</p></div></section>
+<section><em>17</em><div><h2>정상이면 30분 안에 알려 주세요</h2><p>해당 경고에서 <strong>정상으로 표시</strong>를 눌러 확인하면 반복 알림이 종료됩니다. 새로 이상이 반복되면 다시 경고합니다. 사진이 남아 있으면 같은 프린터의 정상 예시로 교체합니다.</p></div></section>
+<div class="flow"><b>정상 확인 사진 1장<br><small>같은 프린터</small></b><i>＋</i><b>새로 받은 사진<br><small>다음 자동 판독</small></b><i>→</i><b>집 PC의 Ollama<br><small>두 장을 함께 참고</small></b></div>
+<section><em>18</em><div><h2>저장된 정상 예시를 관리하세요</h2><p>확인 전 사진은 서버 가동 중 약 한 시간 보관합니다. 확인한 사진은 집 서버의 <strong>로컬 설정 → 정상 예시 삭제</strong>에서 지우거나 다음 정상 확인으로 교체합니다. 모델 가중치는 바뀌지 않습니다.</p></div></section>
+<p class="note"><strong>실제 이상이라면</strong>　바로 Studio나 Handy에서 직접 멈추세요. 공개 사진 평가에서 엉킴 9장을 모두 놓쳤습니다. 알림이 없어도 영상을 확인하세요. 현재 P1S는 자동으로 멈추지 않습니다.</p>
+<footer><a href="https://github.com/SHAWNLIM91/printowl/blob/main/docs/ALWAYS_ON.md#review">경고 확인과 사진 관리 ↗</a><span>printowl &nbsp; 0.3.0 &nbsp; / &nbsp; 6 of 7</span></footer>
+</article>
+<article>
+<header><img src="../guardian/fixtures/ui/pictogram.svg">printowl<span>07 &nbsp; / &nbsp; MATERIALS + SERVICE</span></header>
+<h1>스풀 하나의 사용량 기록하기</h1>
+<p class="intro">Mac과 iPhone을 같은 집 서버에 연결합니다. 상단에서 프린터를 먼저 고르세요. 아래 숫자는 사용 예시입니다.</p>
+<div class="flow"><b>필라멘트<br><small>스풀 등록 · 잔량 500 g</small></b><i>→</i><b>공급 위치<br><small>AMS 1 · 슬롯 2</small></b><i>→</i><b>출력 전 점검<br><small>개봉일 · 보관함 습도</small></b></div>
+<section><em>19</em><div><h2>스풀을 선택하고 위치를 지정하세요</h2><p>제조사, 제품명과 재질을 정확하게 입력해야 제품별 권장 기준이 나옵니다. 오늘 보관함에서 측정한 습도를 적으세요. 지역 날씨는 따로 표시됩니다.</p></div></section>
+<section><em>20</em><div><h2>출력 중 작업별 사용량을 저장하세요</h2><p>자동으로 연결한 스풀이 맞는지 확인하세요. iPhone에서는 슬라이서 예상량을 입력합니다. Mac에서는 한 소재로 슬라이스한 단일 플레이트 .3mf 파일을 선택해 예상량을 읽을 수 있습니다.</p></div></section>
+<div class="flow"><b>출력 중 저장<br><small>예상 사용량 26.5 g</small></b><i>→</i><b>프린터 완료 보고<br><small>한 번만 차감</small></b><i>→</i><b>사용량 기록 확인<br><small>남은 양 473.5 g</small></b></div>
+<section><em>21</em><div><h2>정비 이력에 알림 주기를 더하세요</h2><p>정비 → 부품별 정비 알림에서 같은 부품과 작업 종류의 최근 기록을 고르세요. 직접 정한 시간이나 일수를 저장하면 시기가 됐을 때 화면과 연결된 ntfy에서 알려 줍니다. 0을 입력하면 꺼집니다.</p></div></section>
+<p class="note"><strong>차감 보류</strong>　공급 변경, 관측 중단, 잔량 부족 또는 사용량 누락 시 자동 차감을 보류합니다. 저울로 남은 g을 확인해 스풀의 잔량을 보정하세요.</p>
+<footer><a href="https://github.com/SHAWNLIM91/printowl/blob/main/docs/ALWAYS_ON.md#supplies">사용 방법과 제조사 자료 ↗</a><span>printowl &nbsp; 0.3.0 &nbsp; / &nbsp; 7 of 7</span></footer>
+</article></html>
