@@ -17,6 +17,8 @@ Rules (HARNESS Decide/Report, FR-04, FR-07):
 * A single suspicious frame is only a warning (``suspect_streak`` = 1). Two
   consecutive distinct matching defects of quality ``ok`` findings of the same job whose
   receipt times are at most ``window`` seconds apart make one alert.
+* The app confirms a suspicion without saved examples. Only displacement
+  can use a recent normal view of this same uninterrupted job for alignment.
 * The streak resets on: no eligible sample (no print, no fresh camera or status),
   a job change, a model error, low/unknown quality, ``unknown``, ``unreadable`` or
   ``normal``. Nothing accumulates across connectivity breaks or jobs.
@@ -110,7 +112,7 @@ class AutoVision:
     """One read-only Vision worker. ``observe`` and ``record_alert`` come from the parent."""
 
     def __init__(self, observe, record_alert, *, analyze=analyze_frame, interval=10.0, window=DEFAULT_WINDOW,
-                 monotonic=None, clock=None, record_evidence=None):
+                 monotonic=None, clock=None, record_evidence=None, confirm=None):
         if not interval > 0 or not window > 0:
             raise ValueError("interval and window must be positive")
         self._observe = observe
@@ -118,6 +120,7 @@ class AutoVision:
         self._record_evidence = record_evidence
         self._review_generation = 0
         self._analyze = analyze
+        self._confirm = confirm
         self.report = self.compare = self._baseline = None
         self._finding = None
         self.interval = float(interval)
@@ -297,13 +300,22 @@ class AutoVision:
             job_key = sample.job_key
             generation = self._review_generation
 
+            # A saved example must not drive both votes. Use the next scheduled
+            # frame, without an extra inference or a change to the time window.
+            confirming = (self._confirm is not None and self._alert is None and bool(self._streak)
+                          and 0 < (timestamp(sample.received_at) - self._streak[-1][1]).total_seconds() <= self.window)
             # Avoid doubling every CPU prompt. Compare periodically and on the
             # follow-up to a suspected displacement. Retain a stable footprint.
-            compare_due = (urgent and hint[3]) or (self.interval < 300 and self._counts["analyzed"] % 3 == 1) or self._finding == "displaced"
+            compare_due = self._finding == "displaced" or (not confirming and (
+                (urgent and hint[3]) or (self.interval < 300 and self._counts["analyzed"] % 3 == 1)))
             prior = self._baseline if compare_due else None
         started = time.monotonic()
         try:
-            if self.compare and prior and 0 < (timestamp(sample.received_at) - timestamp(prior.received_at)).total_seconds() <= 600:
+            can_compare = (self.compare and prior and
+                           0 < (timestamp(sample.received_at) - timestamp(prior.received_at)).total_seconds() <= 600)
+            if confirming:
+                result = self._confirm(sample.jpeg, prior.jpeg if can_compare else None)
+            elif can_compare:
                 result = self.compare(sample.jpeg, prior.jpeg)
             else:
                 result = self._analyze(sample.jpeg)

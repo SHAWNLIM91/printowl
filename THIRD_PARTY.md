@@ -4,6 +4,7 @@
 
 | Component | Where it is used | Source and notices |
 | --- | --- | --- |
+| Gradle Wrapper 8.13 | Android build only | [License](android/gradle/LICENSE) and [notice](android/gradle/NOTICE). |
 | CPython | The Windows x64 first-install ZIP includes the official embeddable interpreter. The installer adjusts its module search path. | [Python distribution](https://www.python.org/downloads/release/python-3149/) and `runtime/LICENSE.txt` in the ZIP. |
 | Ollama and Qwen | Optional local frame review, installed by the operator. | [Ollama](https://github.com/ollama/ollama), [Qwen model details](https://ollama.com/library/qwen3.5:9b-q4_K_M). |
 | Obico and OpenCV | The auxiliary detector uses separately obtained ONNX weights and OpenCV. | [Obico model release](https://github.com/TheSpaghettiDetective/obico-server/releases/tag/ml-models-2026-11-23), [OpenCV](https://github.com/opencv/opencv), [selected packages](packaging/windows/fast-requirements.txt). |

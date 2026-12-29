@@ -1,0 +1,8 @@
+<resources>
+    <string name="address_error">https://기기명.네트워크.ts.net 형식으로 입력하세요. 포트는 443 또는 8443만 지원해요.</string>
+    <string name="address_not_saved">%1$s 주소를 저장하지 않았어요.</string>
+    <string name="read_time">조회 시각\u2002%1$s</string>
+    <string name="layers">레이어\u2002%1$s / %2$s</string>
+    <string name="picture_time">수신\u2002%1$s</string>
+    <color name="launcher_background">#20413c</color>
+</resources>

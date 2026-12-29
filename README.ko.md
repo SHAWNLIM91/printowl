@@ -8,7 +8,9 @@
 
 **printowl**은 집에 있는 PC로 Bambu Lab P1S의 카메라 영상을 분석합니다. 필라멘트가 엉킨 모습이 반복해서 보이면 iPhone으로 알려 줍니다.
 
-[0.5.4 다운로드](https://github.com/SHAWNLIM91/printowl/releases/latest) · [장비 없이 체험](#장비-없이-체험) · [서버 설치](docs/ALWAYS_ON.md) · [여러 대 연결](docs/ALWAYS_ON.md#multiple) · [기본 구성 그림 가이드 PDF · 0.3.0](docs/printowl-server-guide.pdf) · [English](README.md) · [참여하기](CONTRIBUTING.md)
+[Android 앱 개발판](android/README.md)에서 데모를 둘러보고 같은 서버에 연결할 수 있습니다. 잠금 화면 알림에는 기존 ntfy 또는 웹앱을 사용합니다.
+
+[0.5.6 다운로드](https://github.com/SHAWNLIM91/printowl/releases/tag/v0.5.6) · [Ubuntu 서버 설치](#ubuntu-서버-설치) · [장비 없이 체험](#장비-없이-체험) · [Windows 설치](docs/ALWAYS_ON.md) · [여러 대 연결](docs/ALWAYS_ON.md#multiple) · [기본 구성 그림 가이드 PDF · 0.3.0](docs/printowl-server-guide.pdf) · [English](README.md) · [참여하기](CONTRIBUTING.md)
 
 ![왼쪽은 AI로 만든 민트색 부엉이 배경 위의 실제 iPhone 엉킴 알림, 오른쪽은 노란 필라멘트가 뒤엉킨 실제 P1S 카메라 사진.](assets/portfolio/printowl-p1s-2026-12-26.svg)
 
@@ -42,9 +44,91 @@ python3 -B -m guardian serve --port 8765 --db data/public-demo.sqlite3
 
 *이 대시보드는 합성 데이터로 구성한 Mac 원격 화면과 iPhone 시뮬레이터입니다.*
 
+## Ubuntu 서버 설치
+
+```text
+P1S → Ubuntu 한 대 → Tailscale HTTPS 8443 → 맥북 · iPhone · Android
+           └─ 로컬 대시보드 8765와 작업 이력
+```
+
+**1. 새 서버에 설치합니다.** P1S와 같은 네트워크에 Ubuntu PC를 연결하세요. Python 3.9 이상, `python3-venv`, curl과 [Tailscale](https://tailscale.com/docs/install/linux)이 필요합니다. Bambu Studio의 신뢰할 수 있는 프린터 CA 인증서를 `~/printer.cer`로 복사하세요. 서버를 운영할 일반 계정의 Bash에서 아래 명령을 실행합니다. 기존 설정이나 데이터 폴더가 있으면 설치를 중단합니다.
+
+```bash
+(
+  set -eu
+  umask 077
+  cfg="$HOME/.config/printowl"
+  app="$HOME/.local/share/printowl"
+  test ! -e "$cfg" && test ! -e "$app" || { echo "Existing printowl installation"; exit 1; }
+  test -f "$HOME/printer.cer" || { echo "Missing ~/printer.cer"; exit 1; }
+  base=https://github.com/SHAWNLIM91/printowl/releases/download/v0.5.6
+  tmp=$(mktemp -d)
+  cd "$tmp"
+  curl -fLO "$base/printowl-0.5.6-ubuntu.tar.gz"
+  curl -fLO "$base/SHA256SUMS"
+  grep '  printowl-0.5.6-ubuntu\.tar\.gz$' SHA256SUMS | sha256sum -c -
+  tar -xzf printowl-0.5.6-ubuntu.tar.gz
+  cd printowl-0.5.6-ubuntu
+  sha256sum -c SHA256SUMS
+  install -d -m 700 "$cfg" "$app"
+  python3 -m venv "$app/venv"
+  "$app/venv/bin/python" -m pip install --no-index --no-deps ./printowl-0.5.6-py3-none-any.whl
+  install -m 600 "$HOME/printer.cer" "$cfg/printer.cer"
+  install -m 600 packaging/linux/printowl.service "$app/printowl.service"
+)
+```
+
+**2. 프린터와 계정 정보를 입력하고 오프라인으로 검사합니다.** 서버와 휴대폰을 같은 Tailscale 계정에 연결하세요. Ubuntu 기기의 전체 DNS 이름은 `https://`, 끝의 점, 포트를 빼고 입력합니다. LAN Access Code는 화면에 표시되지 않습니다. 설정 파일 네 개는 비공개로 보관하세요. 입력을 잘못했다면 [설정 파일](docs/UBUNTU.md)을 수정하고 다음 단계의 `ubuntu check`를 다시 실행하세요.
+
+```bash
+(
+  set -euC
+  umask 077
+  cd "$HOME/.config/printowl"
+  read -r -p 'P1S LAN IP: ' ip </dev/tty
+  read -r -p 'P1S serial: ' serial </dev/tty
+  read -r -p 'Tailscale login (user@example.com): ' owner </dev/tty
+  read -r -p 'Ubuntu DNS (host.example.ts.net): ' dns </dev/tty
+  read -rs -p 'P1S LAN Access Code: ' code </dev/tty
+  printf '\n'
+  test -n "$ip" && test -n "$serial" && test -n "$owner" && test -n "$dns" && test -n "$code" || exit 1
+  printf 'PRINTOWL_P1S_HOST=%s\nPRINTOWL_P1S_SERIAL=%s\n' "$ip" "$serial" > printer.env
+  printf '{"owner":"%s","hostname":"%s:8443","port":8770}\n' "$owner" "$dns" > remote.json
+  printf '%s\n' "$code" > access-code
+  "$HOME/.local/share/printowl/venv/bin/printowl" ubuntu check
+)
+```
+
+**3. 수집기 한 대만 실행합니다.** 서버를 옮긴다면 기존 이력과 설정을 백업하고 출력이 끝난 뒤 이전 수집기를 중지하세요. 이력과 알림 구독은 자동으로 옮겨지지 않습니다. 데모도 종료하고 `ss -ltn`에서 8765·8770, `tailscale serve status`에서 8443이 비어 있는지 확인하세요.
+
+```bash
+(
+  set -eu
+  app="$HOME/.local/share/printowl"
+  "$app/venv/bin/printowl" ubuntu check
+  mkdir -p "$HOME/.config/systemd/user"
+  test ! -e "$HOME/.config/systemd/user/printowl.service" || exit 1
+  install -m 644 "$app/printowl.service" "$HOME/.config/systemd/user/printowl.service"
+  systemctl --user daemon-reload
+  systemctl --user enable --now printowl.service
+  systemctl --user is-active printowl.service
+  curl -fsS --retry 5 --retry-connrefused http://127.0.0.1:8765/healthz
+)
+```
+
+**4. 맥북과 휴대폰을 연결합니다.** 서비스가 `active`이고 로컬 응답의 `release`가 `0.5.6`이면 아래 명령으로 소유자 전용 중계를 연결하세요. 승인 안내가 나오면 확인합니다. 로컬 포트를 인터넷에 직접 공개하지 마세요.
+
+```bash
+tailscale serve --bg --https=8443 http://127.0.0.1:8770
+```
+
+`https://host.example.ts.net:8443`에서 기기 주소를 바꿔 [Mac](docs/REMOTE_ACCESS.md)과 [iPhone](ios/README.md) 또는 [Android](android/README.md)에 저장하세요. **상태 수신 시각과 카메라 사진이 모두 바뀌는지** 확인합니다. 로그인 전부터 실행하려면 Ubuntu 계정 소유자가 `loginctl enable-linger "$USER"`를 적용하고 다음 재부팅 후 수신을 다시 확인하세요.
+
+녹화와 보조 AI는 기본으로 꺼져 있습니다. 보조 AI에는 모델 가중치와 같은 가상 환경의 OpenCV·NumPy가 필요합니다. [설정과 로그, 선택 기능 안내](docs/UBUNTU.md)
+
 ## 실제 프린터로 사용하기
 
-처음에는 작업용 노트북으로 프린터를 지켜봤습니다. 노트북을 들고 나가면 감시도 같이 끝났습니다. 그래서 집에 남는 인텔 맥북에 Boot Camp로 Windows를 설치해 서버로 썼습니다. 이제 밖에서는 iPhone으로 집에 있는 서버에 접속합니다.
+처음에는 작업용 노트북으로 프린터를 지켜봤습니다. 노트북을 들고 나가면 감시도 같이 끝났습니다. 그래서 집에 남는 인텔 맥북에 Boot Camp로 Windows를 설치해 서버로 썼습니다. 이후 Ubuntu 미니 PC로 옮겼습니다. 실제 P1S 한 대에서 맥북으로 새 상태와 서로 다른 사진을 받았고, iPhone에서도 0.5.6과 영상 갱신을 확인했습니다. Ubuntu 출력 중 녹화와 알림 도착은 추가 검증이 필요합니다.
 
 ![집 안 P1S와 Windows 서버, 집 밖 Mac·iPhone의 연결 경로](assets/portfolio/server-map.svg)
 
@@ -52,7 +136,7 @@ python3 -B -m guardian serve --port 8765 --db data/public-demo.sqlite3
 2. [Mac 앱과 iPhone 연결](docs/ALWAYS_ON.md#clients)에서 같은 서버 주소를 저장하고 셀룰러로 검사합니다. [iPhone 앱 빌드](ios/README.md)
 3. [로컬 Vision과 ntfy](docs/ALWAYS_ON.md#alerts)를 선택해서 구성합니다. 제3자 서비스의 동작과 전송 데이터는 [원격 연결 안내](docs/REMOTE_ACCESS.md)에 정리했습니다.
 
-**사진 속 알림을 쓰려면**　Windows 주 프린터에 [보조 모델](docs/ALWAYS_ON.md#scout)을 구성하고, 알림 경로를 선택해 잠금 화면에서 수신을 확인하세요. 0.5.4 소스에는 [판독 코드](guardian/fast_vision.py)가 들어 있습니다. 모델 가중치와 OpenCV는 별도로 설치합니다.
+**사진 속 알림을 쓰려면**　Windows 주 프린터에 [보조 모델](docs/ALWAYS_ON.md#scout)을 구성하고, 알림 경로를 선택해 잠금 화면에서 수신을 확인하세요. 0.5.6 소스에는 [판독 코드](guardian/fast_vision.py)가 들어 있습니다. 모델 가중치와 OpenCV는 별도로 설치합니다.
 
 **기존 서버를 업데이트한다면**　[업데이트 안내](docs/ALWAYS_ON.md#update)에서 녹화 폴더와 보조 모델 포함 여부를 먼저 확인하세요. Mac과 iPhone은 [빌드 안내](docs/ALWAYS_ON.md#clients)를 따르세요. 개인 서명, 장비 설정과 카메라 원본 영상은 배포하지 않습니다.
 
@@ -130,7 +214,8 @@ python3 -B -m unittest discover -s tests
 
 | 버전 | 개발 기록 | 다운로드 |
 | --- | --- | --- |
-| **0.5.4** | [독립 저장소와 공개 기여](CHANGELOG.md) | [최신 릴리스](https://github.com/SHAWNLIM91/printowl/releases/latest) |
+| **0.5.6** | [Ubuntu 서버, Android 개발판, 0.5.5 확인 판독 개선](CHANGELOG.md) | [0.5.6 배포 파일](https://github.com/SHAWNLIM91/printowl/releases/tag/v0.5.6) |
+| **0.5.4** | [독립 저장소와 공개 기여](CHANGELOG.md) | [0.5.4 릴리스](https://github.com/SHAWNLIM91/printowl/releases/tag/v0.5.4) |
 | **0.5.3** | [홈 화면 웹앱부터 실제 엉킴 알림과 실패 사례 목록까지](docs/releases/0.5.3.md) | [소스 설치](docs/ALWAYS_ON.md) · [당시 배포 파일](https://github.com/SHAWNLIM91/portfolio/releases/tag/printowl-v0.5.3) |
 | **0.3.0** | [필라멘트 잔량 자동 차감과 정비 알림, 실사진 26장 검증](docs/releases/0.3.0.md) | [0.3.0 릴리스](https://github.com/SHAWNLIM91/portfolio/releases/tag/printowl-v0.3.0) |
 | **0.2.2** | [AI Agent 개별 프로젝트 제출문 · 문제 정의부터 구현과 검증까지](docs/releases/0.2.2.md) | [0.2.2 릴리스](https://github.com/SHAWNLIM91/portfolio/releases/tag/printowl-v0.2.2) |

@@ -1,4 +1,4 @@
-"""Windows primary P1S. Only fresh printing intervals may contribute video."""
+"""Primary P1S. Only fresh printing intervals may contribute video."""
 from datetime import datetime, timezone, timedelta
 import csv
 import hashlib
@@ -195,7 +195,7 @@ class Recorder:
         if not self.active:
             self.lost = self.gap = self.issue = None
             self.begin(current, now)
-        ready = not self.app.scout or link.layer_started(live)
+        ready = not (self.app.scout or self.app.wait_for_layer) or link.layer_started(live)
         if not ready:
             self.qwen = "첫 레이어 보고 대기"
             self.monitoring = False

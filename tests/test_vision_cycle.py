@@ -73,6 +73,41 @@ class Cycle(unittest.TestCase):
         self.app.push_sends = lambda _: range(1, 7)
         self.elapsed(1800)
 
+    def test_saved_examples_cannot_supply_both_votes_for_an_alert(self):
+        self.assertTrue(self.app.mark_vision_normal(self.id))
+        self.now = datetime.now(timezone.utc)
+        self.app.auto_vision.compare = self.app._analyze_automatically
+        failure = b"\xff\xd8old-tangle\xff\xd9"
+        with patch.object(self.db, "failure_reference", return_value=failure) as lookup:
+            first = self.analyze("infill")
+            first.assert_called_once_with(self.frame.jpeg, failure=failure, reference=self.photo, earlier=None)
+            follow = self.analyze("more-infill", "normal")
+            follow.assert_called_once_with(self.frame.jpeg)
+            self.assertEqual(lookup.call_count, 1)
+            self.assertEqual(self.app.auto_vision.snapshot()["suspect_streak"], 0)
+            self.assertIsNone(self.app.auto_vision.snapshot()["alert"])
+
+            # A later tangle still gets the usual two-frame confirmation.
+            self.analyze("tangle")
+            first_id = self.frame.frame_id
+            follow = self.analyze("tangle-confirm")
+            follow.assert_called_once_with(self.frame.jpeg)
+            self.assertEqual(lookup.call_count, 2)
+            self.assertEqual(self.app.auto_vision.snapshot()["alert"]["frame_ids"],
+                             [first_id, self.frame.frame_id])
+            self.assertEqual(self.app.vision_evidence(self.read()["id"]), self.frame.jpeg)
+
+    def test_displacement_confirmation_uses_only_the_same_job_baseline(self):
+        self.assertTrue(self.app.mark_vision_normal(self.id))
+        self.now = datetime.now(timezone.utc)
+        self.app.auto_vision.compare = self.app._analyze_automatically
+        self.analyze("baseline", "normal")
+        baseline = self.frame.jpeg
+        self.analyze("shift", "displaced")
+        follow = self.analyze("shift-confirm", "displaced")
+        follow.assert_called_once_with(self.frame.jpeg, earlier=baseline)
+        self.assertEqual(self.app.auto_vision.snapshot()["alert"]["finding"], "displaced")
+
     def test_review_teaches_exact_trigger_not_later_frame(self):
         self.assertEqual(self.alert["example"], "pending")
         self.analyze("later")

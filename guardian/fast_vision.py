@@ -6,13 +6,21 @@ from time import monotonic
 WEIGHTS = "0a6ebd8e30dbf6a450c50f9c0a5406f04ba7eb1c99fd5996e888c78bb383b9aa"
 
 
+def verify_model(path):
+    digest = sha256()
+    with Path(path).open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(chunk)
+    if digest.hexdigest() != WEIGHTS:
+        raise ValueError("invalid weights")
+
+
 class Detector:
     def __init__(self, path):
         import cv2
         import numpy
         self.cv, self.np = cv2, numpy
-        if sha256(Path(path).read_bytes()).hexdigest() != WEIGHTS:
-            raise ValueError("invalid weights")
+        verify_model(path)
         cv2.setNumThreads(2)
         self.net = cv2.dnn.readNetFromONNX(str(path))
 
@@ -33,8 +41,9 @@ class Detector:
 
 
 class Scout:
-    def __init__(self, app, detector=None):
+    def __init__(self, app, detector=None, *, model_path=None):
         self.app, self.detector = app, detector
+        self.model_path = model_path or Path(__file__).resolve().parents[1] / "obico.onnx"
         self.status = "loading"
         self.caution = None
         self.next_notice = 0
@@ -102,7 +111,7 @@ class Scout:
         while not stop.is_set():
             try:
                 if self.detector is None:
-                    self.detector = Detector(Path(__file__).resolve().parents[1] / "obico.onnx")
+                    self.detector = Detector(self.model_path)
                 self.step(monotonic())
             except Exception:
                 self.status = "error"

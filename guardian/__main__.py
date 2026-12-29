@@ -96,6 +96,10 @@ def main(argv=None, *, installed=False):
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--version", action="version", version=f"printowl {__version__}")
     modes = parser.add_subparsers(dest="mode", required=True)
+    ubuntu = modes.add_parser("ubuntu", help="check or run a single Ubuntu P1S collector")
+    ubuntu.add_argument("action", choices=("check", "serve"))
+    ubuntu.add_argument("--config-dir", type=Path, default=Path.home() / ".config" / "printowl")
+    ubuntu.add_argument("--data-dir", type=Path, default=Path.home() / ".local" / "share" / "printowl")
     run = modes.add_parser("serve", help="run the loopback dashboard")
     run.add_argument("--port", type=int, default=8765)
     run.add_argument("--db", type=Path, help="SQLite file for local print history")
@@ -113,6 +117,10 @@ def main(argv=None, *, installed=False):
     studio = modes.add_parser("studio", help="open Bambu Studio, optionally with one local .3mf project")
     studio.add_argument("project", nargs="?", type=Path)
     args = parser.parse_args(argv)
+
+    if args.mode == "ubuntu":
+        from guardian.ubuntu import main as ubuntu_main
+        return ubuntu_main(args)
 
     if args.mode == "studio":
         launcher = StudioLauncher()

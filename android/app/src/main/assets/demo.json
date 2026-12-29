@@ -1,0 +1,43 @@
+{
+  "print": {
+    "source": "mock", "job_name": "Hexagon Planter", "job_state": "PRINTING",
+    "status_fresh": true, "progress_pct": 68, "layer": 218, "total_layers": 320,
+    "nozzle_c": 219, "nozzle_target_c": 220, "bed_c": 55, "bed_target_c": 55, "remaining_min": 47,
+    "filament": {"material": "PLA", "source": "external", "color_hex": "FFCC4C"},
+    "camera": {"fresh": false, "status_label": "모의 화면"}
+  },
+  "vision": {"state": "monitoring", "observation": "카메라 영상에서 필라멘트 엉킴을 확인하고 있어요."},
+  "dashboard": {
+    "cards": [
+      {"title":"Bambu Lab P1S", "status":"출력 중","tone":"ok", "rows":[{"label":"진행률","value":"68%"},{"label":"남은 시간","value":"47분"},{"label":"현재 레이어","value":"218 / 320"}]},
+      {"title":"필라멘트", "rows":[{"label":"공급","value":"외부 스풀"},{"label":"소재","value":"PLA · 노란색"}]},
+      {"title":"장비 온도","rows":[{"label":"노즐","value":"219 / 220 °C"},{"label":"베드","value":"55 / 55 °C"}]}
+    ]
+  },
+  "preflight": {
+    "cards": [
+      {"title":"프린터 연결","status":"수신 중","tone":"ok","rows":[{"label":"장비","value":"P1S"},{"label":"카메라","value":"수신 중"}]},
+      {"title":"microSD","status":"확인 필요","tone":"warn","notes":["최근 쓰기 성공 기록을 확인할 수 없어요."]},
+      {"title":"빌드 플레이트","notes":["다음 출력 전에 잔여 필라멘트를 확인하세요."]}
+    ]
+  },
+  "jobs": {
+    "cards": [
+      {"title":"Hexagon Planter","status":"출력 중","tone":"ok","rows":[{"label":"진행률","value":"68%"},{"label":"필라멘트","value":"PLA · 노란색"}]},
+      {"title":"Cable Clip × 4","status":"완료","tone":"neutral","rows":[{"label":"출력 시간","value":"38분"},{"label":"필라멘트","value":"PETG · 흰색"}]}
+    ],
+    "months":["2026-12"],"selected_month":"2026-12","page":1,"page_count":1
+  },
+  "materials": {
+    "cards":[
+      {"title":"PLA Basic","status":"사용 중","tone":"ok","rows":[{"label":"색상","value":"노란색"},{"label":"남은 양","value":"620 g"}]},
+      {"title":"PETG HF","rows":[{"label":"색상","value":"흰색"},{"label":"남은 양","value":"380 g"}]}
+    ]
+  },
+  "maintenance": {
+    "cards":[
+      {"title":"장비 사용시간","rows":[{"label":"누적 사용","value":"142시간"}]},
+      {"title":"정비 이력","rows":[{"label":"노즐 청소","value":"12월 18일"},{"label":"벨트 점검","value":"12월 2일"}]}
+    ]
+  }
+}

@@ -308,6 +308,18 @@ if sys.argv[4] == 'push':
         if (Test-Path -LiteralPath (Join-Path $candidate 'guardian\recording.py')) {
             Initialize-PrintowlVideos $candidate
         }
+        if ($manifest.PSObject.Properties.Name -contains 'idle_sha256') {
+            $guardSource = Join-Path $PSScriptRoot 'wait_for_idle.py'
+            Assert-RegularPath $guardSource 'Leaf'
+            $guard = Join-Path $stage 'wait_for_idle.py'
+            Copy-Item -LiteralPath $guardSource -Destination $guard
+            if ($manifest.idle_sha256 -isnot [string] -or $manifest.idle_sha256 -notmatch '\A[0-9A-Fa-f]{64}\z' -or
+                (Get-FileHash -LiteralPath $guard -Algorithm SHA256).Hash -ne $manifest.idle_sha256) {
+                throw 'The print completion check did not pass integrity verification.'
+            }
+            & $python -I -B $guard
+            if ($LASTEXITCODE -ne 0) { throw 'Print completion could not be verified. No replacement started.' }
+        }
         Stop-PrintowlServer
         [IO.Directory]::Move($app, $previous)
         [IO.Directory]::Move($candidate, $app)

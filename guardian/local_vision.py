@@ -14,7 +14,7 @@ MODEL = "qwen3.5:9b-q4_K_M"
 MAX_FRAME_BYTES = 8 * 1024 * 1024
 MAX_REPLY_BYTES = 128 * 1024
 DEFAULT_TIMEOUT = 60
-WINDOWS_TIMEOUT = 180
+CPU_SERVER_TIMEOUT = 180
 
 FINDINGS = ("normal", "loose_filament", "bed_lift", "displaced", "unknown", "unreadable")
 QUALITIES = ("ok", "low", "unknown")
@@ -109,7 +109,7 @@ def _finding(reply):
 
 
 def _preview(image):
-    if platform != "win32":
+    if platform not in ("win32", "linux"):
         return image
     try:
         import cv2
@@ -151,9 +151,14 @@ def _image_message(jpeg, reference, earlier=None, failure=None):
         if not isinstance(failure, bytes) or not 4 < len(failure) <= MAX_FRAME_BYTES:
             raise ValueError("Invalid example")
         images.insert(0, failure)
-        context = ("Image 2 is a past NORMAL example. " if reference else
-                   "Image 2 is earlier in this same job. Compare it only to the current frame for movement. "
-                   if earlier else "")
+        context = ""
+        if reference is not None:
+            context = ("Image 2 is a past NORMAL example. Similarity alone never proves normality. "
+                       "Check for new loose strands even on regular infill. "
+                       "Never fill in obscured areas from examples. ")
+        elif earlier is not None:
+            context = ("Image 2 is earlier in this same job. Align plate landmarks between images 2 and 3. "
+                       "If alignment is uncertain do not claim a shift. ")
         prompt = ("Image 1 is a past FAILURE labelled by the owner, from a different observation. "
                   "It is NOT evidence of a current fault. " + context +
                   f"Judge ONLY the final image (image {len(images)}). "
@@ -165,8 +170,8 @@ def _image_message(jpeg, reference, earlier=None, failure=None):
 def analyze_frame(jpeg, *, timeout=None, reference=None, earlier=None, failure=None):
     """Return one model opinion for an in-memory JPEG and its SHA-256 evidence ID."""
     if timeout is None:
-        # Boot Camp runs Ollama on the CPU. Image prompt evaluation alone can exceed 60 seconds.
-        timeout = WINDOWS_TIMEOUT if platform == "win32" else DEFAULT_TIMEOUT
+        # A CPU server can spend over a minute evaluating an image prompt.
+        timeout = CPU_SERVER_TIMEOUT if platform in ("win32", "linux") else DEFAULT_TIMEOUT
     start = time.monotonic()
     result = {"model": MODEL, "frame_id": None, "finding": "unknown", "quality": "unknown",
               "observation": "", "error": None}

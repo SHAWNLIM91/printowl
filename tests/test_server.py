@@ -1,6 +1,9 @@
 """Loopback dashboard checks: scenario switching, labels, forms and the live boundary (AT-16/25 mock scope)."""
 
 from contextlib import redirect_stdout
+from datetime import datetime, timezone
+import hashlib
+from http.client import HTTPConnection
 from io import StringIO
 import json
 from pathlib import Path
@@ -14,7 +17,10 @@ from urllib.error import HTTPError
 from urllib.parse import urlencode
 from urllib.request import HTTPRedirectHandler, Request, build_opener, urlopen
 
+from guardian import __version__
 from guardian.__main__ import installed_main
+from guardian.p1s_camera import CameraFrame
+from guardian.remote_read import make_remote_server
 from guardian.desktop_instance import desktop_instance
 from guardian.live_link import LiveLink
 from guardian.p1s_lan import LanConfig, Secret
@@ -125,6 +131,80 @@ class ServerTests(unittest.TestCase):
                 listeners[0].shutdown()
                 worker.join(timeout=5)
             self.assertFalse(worker.is_alive())
+
+    def test_ubuntu_relay_is_required_before_starting_any_collection(self):
+        relay = {"owner": "demo@example.org", "hostname": "lab.example.ts.net:8443",
+                 "port": self.server.server_address[1]}
+        with patch.object(LiveLink, "start") as start, patch("guardian.p1s_camera.CameraLink.start") as camera:
+            with self.assertRaises(RuntimeError):
+                serve(":memory:", port=0, lan_config=LanConfig(host="192.168.1.3", serial="P1STEST"),
+                      secret=Secret("mock"), camera_enabled=True, remote_config=relay, require_remote=True)
+            start.assert_not_called()
+            camera.assert_not_called()
+
+    def test_ubuntu_mac_and_iphone_read_the_same_relay(self):
+        # Exercise the real HTTP handlers using only synthetic printer data.
+        relay = {"owner": "owner@example.org", "hostname": "lab.example.ts.net:8443", "port": 0}
+        listeners = []
+        def capture(**kwargs):
+            listener = make_remote_server(**kwargs)
+            listeners.append(listener)
+            return listener
+
+        def report(link):
+            payload = {"print": {"task_id": "1", "gcode_state": "RUNNING", "mc_percent": 42,
+                                 "layer_num": 8, "total_layer_num": 20}}
+            self.assertTrue(link.handle_payload(json.dumps(payload).encode()))
+
+        def request(path, owner=relay["owner"], expected=200):
+            conn = HTTPConnection(*listeners[0].server_address, timeout=5)
+            try:
+                conn.request("GET", path, headers={"Host": relay["hostname"], "Tailscale-User-Login": owner})
+                with conn.getresponse() as resp:
+                    self.assertEqual(resp.status, expected, path)
+                    self.assertEqual(resp.getheader("Cache-Control"), "no-store")
+                    return resp.read()
+            finally:
+                conn.close()
+
+        def verify(_port):
+            self.assertEqual(listeners[0].server_address[0], "127.0.0.1")
+            request("/api/v1/print", "stranger@example.org", 403)
+            page = request("/")
+            self.assertIn(b"/api/v1/print", page)
+            info = json.loads(request("/api/v1/version"))
+            self.assertEqual(info["version"], __version__)
+            self.assertTrue({"job_months", "vision_review", "maintenance_hours", "maintenance_edit",
+                             "native_push", "part_maintenance", "spool_registration", "active_filament"}
+                            <= set(info["capabilities"]))
+            self.assertEqual(json.loads(request("/api/v1/printers"))["printers"][0]["id"], "main")
+            mac = json.loads(request("/api/v1/print"))["print"]
+            iphone = json.loads(request("/api/v1/print"))["print"]
+            self.assertEqual(mac, iphone)
+            self.assertEqual(mac["progress_pct"], 42)
+            self.assertEqual(mac["camera"]["frame_id"], frame.frame_id)
+            url = "/api/v1/frame.jpg?frame=" + frame.frame_id
+            self.assertEqual(request(url), frame.jpeg)
+            camera.latest_frame.return_value = None
+            request(url, expected=404)
+            for section in ("dashboard", "jobs", "preflight", "materials", "maintenance"):
+                self.assertEqual(json.loads(request("/api/v1/views/" + section))["section"], section)
+            raise KeyboardInterrupt  # Normal service shutdown path
+
+        now = datetime.now(timezone.utc).isoformat()
+        jpeg = b"\xff\xd8synthetic-camera\xff\xd9"
+        frame = CameraFrame(jpeg, hashlib.sha256(jpeg).hexdigest(), now, 16, 16)
+        camera = Mock()
+        camera.latest_frame.return_value = frame
+        camera.snapshot.return_value = dict(fresh=True, state="receiving", received_at=now, frame_id=frame.frame_id)
+        with patch("guardian.remote_read.make_remote_server", side_effect=capture), \
+             patch("guardian.p1s_camera.CameraLink", return_value=camera), \
+             patch.object(LiveLink, "start", report), patch("guardian.auto_vision.AutoVision.start"), \
+             patch("guardian.push_monitor.watch_push"), redirect_stdout(StringIO()):
+            serve(":memory:", port=0, lan_config=LanConfig(host="192.168.1.3", serial="P1STEST"),
+                  secret=Secret("mock"), camera_enabled=True, remote_config=relay,
+                  require_remote=True, on_ready=verify)
+        camera.stop.assert_called_once()
 
     def test_default_is_unconnected_live_and_test_data_requires_selection(self):
         for path in ("/", "/?view=print", "/?scenario=invalid&view=print"):

@@ -358,15 +358,19 @@ def _project_maintenance_record(value):
             "related_incident_id": _text(data.get("related_incident_id"), _VIEW_LABEL_LENGTH)}
 
 
-def make_remote_server(*, owner, hostname, snapshot, frame, port=DEFAULT_PORT, views=None, register_spool=None,
-                       register_failure=None, mark_vision_normal=None, native_push=None, ntfy_push=None, web_push_service=None, save_hours=None,
-                       register_maintenance=None, update_maintenance=None, fleet=None, evidence=None, supply_store=None):
-    """Bind to localhost. Serve authenticates the viewer and replaces identity headers."""
+def validate_identity(owner, hostname):
     if (not isinstance(owner, str) or not 1 <= len(owner) <= 254
             or not owner.isascii() or not owner.isprintable() or " " in owner or "," in owner):
         raise ValueError("a single Tailscale login is required")
     if not isinstance(hostname, str) or _HOSTNAME.fullmatch(hostname) is None:
         raise ValueError("the Tailscale Serve DNS name or its :8443 authority is required")
+
+
+def make_remote_server(*, owner, hostname, snapshot, frame, port=DEFAULT_PORT, views=None, register_spool=None,
+                       register_failure=None, mark_vision_normal=None, native_push=None, ntfy_push=None, web_push_service=None, save_hours=None,
+                       register_maintenance=None, update_maintenance=None, fleet=None, evidence=None, supply_store=None):
+    """Bind to localhost. Serve authenticates the viewer and replaces identity headers."""
+    validate_identity(owner, hostname)
     origin = f"https://{hostname}"
     write_paths = {path for path, callback in ((_SUPPLY_PATH, supply_store), (_SPOOL_PATH, register_spool),
                                                 (_VISION_NORMAL_PATH, mark_vision_normal), (_FAILURE_PATH, register_failure),

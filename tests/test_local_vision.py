@@ -61,6 +61,28 @@ class TestLocalVision(unittest.TestCase):
         self.assertEqual(result["finding"], "loose_filament")
         self.assertEqual(result["frame_id"], hashlib.sha256(JPEG).hexdigest())
 
+    def test_failure_and_comparison_keep_their_roles_and_only_current_evidence(self):
+        failure = b"\xff\xd8old-tangle\xff\xd9"
+        other = b"\xff\xd8comparison\xff\xd9"
+        for role, instruction, finding, observation in (
+            ("reference", "Similarity alone never proves normality", "normal", "중앙에 규칙적인 격자가 보입니다."),
+            ("reference", "Check for new loose strands", "loose_filament", "격자 위에 불규칙한 실뭉치가 있습니다."),
+            ("earlier", "Align plate landmarks", "unknown", "플레이트 기준점이 가려져 있습니다."),
+        ):
+            with self.subTest(role=role, finding=finding), patch("guardian.local_vision.platform", "darwin"):
+                self.responses.side_effect = [self.respond(LOCAL_MODEL), self.respond(reply(finding, "ok", observation))]
+                result = analyze_frame(JPEG, failure=failure, **{role: other})
+                body = json.loads(self.http.return_value.request.call_args_list[-1].args[2])
+                msg = body["messages"][0]
+                self.assertEqual(list(map(base64.b64decode, msg["images"])), [failure, other, JPEG])
+                self.assertIn("Image 1 is a past FAILURE", msg["content"])
+                self.assertIn("Image 2 is", msg["content"])
+                self.assertIn(instruction, msg["content"])
+                self.assertIn("final image (image 3)", msg["content"])
+                self.assertEqual(result["frame_id"], hashlib.sha256(JPEG).hexdigest())
+                self.assertEqual(result["finding"], finding)
+                self.assertEqual(result["observation"], observation)
+
     def test_windows_waits_longer_for_local_vision_and_honors_an_explicit_timeout(self):
         for options, expected in (({}, 180), ({"timeout": 75}, 75)):
             with self.subTest(options=options), patch("guardian.local_vision.platform", "win32"):

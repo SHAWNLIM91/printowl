@@ -1,0 +1,263 @@
+{
+  "version": {
+    "version": "0.5.6",
+    "capabilities": [
+      "job_months",
+      "spool_registration",
+      "part_maintenance",
+      "active_filament",
+      "vision_review",
+      "native_push",
+      "maintenance_hours",
+      "maintenance_edit",
+      "failure_cases",
+      "vision_feedback",
+      "multi_printer"
+    ]
+  },
+  "printers": {
+    "printers": [
+      {
+        "id": "main",
+        "name": "P1S 1",
+        "state": "PRINTING",
+        "progress_pct": 42,
+        "alert": false
+      }
+    ]
+  },
+  "print": {
+    "version": 1,
+    "print": {
+      "source": "live-lan",
+      "scenario": "lan",
+      "job_name": null,
+      "job_state": "PRINTING",
+      "status_received_at": "2026-12-28T17:38:50.120592+00:00",
+      "connection_state": "receiving",
+      "status_fresh": true,
+      "progress_pct": 42,
+      "layer": 8,
+      "total_layers": 20,
+      "nozzle_c": null,
+      "nozzle_target_c": null,
+      "bed_c": null,
+      "bed_target_c": null,
+      "remaining_min": null,
+      "camera": {
+        "state": "receiving",
+        "status_label": "카메라 수신 중",
+        "received_at": "2026-12-28T17:38:50.114338+00:00",
+        "fresh": true,
+        "frame_id": "c9abe420ccea26733d3edc288ae2498c7baaa6023037fac8f323db17e92f53c8"
+      },
+      "filament": null,
+      "print_settings": null
+    },
+    "vision": {
+      "state": "waiting",
+      "alert": null,
+      "observation": null,
+      "received_at": null
+    }
+  },
+  "dashboard": {
+    "version": 1,
+    "section": "dashboard",
+    "cards": [
+      {
+        "title": "Bambu Lab P1S",
+        "rows": [
+          {
+            "label": "진행률",
+            "value": "42%"
+          },
+          {
+            "label": "현재 레이어",
+            "value": "8"
+          },
+          {
+            "label": "남은 시간",
+            "value": "미확인"
+          },
+          {
+            "label": "상태 수신",
+            "value": "12/29 02:38:50"
+          },
+          {
+            "label": "카메라",
+            "value": "카메라 수신 중"
+          }
+        ],
+        "notes": [],
+        "status": "출력 중",
+        "tone": "ok"
+      },
+      {
+        "title": "카메라 영상 수신 중",
+        "rows": [],
+        "notes": [
+          "최신 프레임을 수동으로 판독할 수 있습니다."
+        ],
+        "tone": "neutral"
+      },
+      {
+        "title": "장비 온도",
+        "rows": [
+          {
+            "label": "노즐",
+            "value": "미확인"
+          },
+          {
+            "label": "베드",
+            "value": "미확인"
+          }
+        ],
+        "notes": []
+      }
+    ]
+  },
+  "preflight": {
+    "version": 1,
+    "section": "preflight",
+    "cards": [
+      {
+        "title": "출력 전 microSD 판정",
+        "rows": [
+          {
+            "label": "장착·인식",
+            "value": "확인 근거 없음"
+          },
+          {
+            "label": "읽기",
+            "value": "확인 근거 없음"
+          },
+          {
+            "label": "쓰기",
+            "value": "확인 근거 없음"
+          },
+          {
+            "label": "저장장치 오류 보고",
+            "value": "오류 코드 수신 근거 없음"
+          },
+          {
+            "label": "장비 상태 수신",
+            "value": "2026-12-29 02:38:50 KST · 최신"
+          }
+        ],
+        "notes": [
+          "읽기 확인은 출력이 끝난 뒤 Bambu Studio에서 SD 카드 기능이 보이면 기존 파일을 열거나 다운로드해 보세요.",
+          "쓰기 확인은 다음에 사용할 출력 파일을 실제로 카드에 저장한 뒤, 목록에 나타나고 다시 열리는지 확인하세요.",
+          "직접 확인한 결과는 등록된 프린터의 출력 전 점검에서 기록할 수 있습니다."
+        ],
+        "status": "확인 필요",
+        "tone": "warn"
+      },
+      {
+        "title": "microSD 직접 확인 기록",
+        "rows": [
+          {
+            "label": "읽기",
+            "value": "기록 없음"
+          },
+          {
+            "label": "쓰기",
+            "value": "기록 없음"
+          }
+        ],
+        "notes": [
+          "카드를 바꿨다면 직접 확인한 결과를 다시 기록하세요."
+        ]
+      },
+      {
+        "title": "설치 지역 외기",
+        "rows": [],
+        "notes": [
+          "Mac의 설정에서 설치 지역을 등록하세요."
+        ],
+        "status": "지역 미등록",
+        "tone": "neutral"
+      },
+      {
+        "title": "최근 microSD 정비 기록",
+        "rows": [],
+        "notes": [
+          "Mac의 정비 메뉴에서 사용자가 확인한 내용을 기록할 수 있습니다."
+        ]
+      }
+    ]
+  },
+  "jobs": {
+    "version": 1,
+    "section": "jobs",
+    "cards": [
+      {
+        "title": "출력 작업",
+        "rows": [
+          {
+            "label": "마지막 관측",
+            "value": "12/29 02:38:50"
+          },
+          {
+            "label": "진행률",
+            "value": "42%"
+          },
+          {
+            "label": "출처",
+            "value": "P1S 직접 수신"
+          },
+          {
+            "label": "필라멘트",
+            "value": "미연결"
+          }
+        ],
+        "notes": [
+          "스풀 선택 필요"
+        ],
+        "status": "출력 중"
+      }
+    ],
+    "months": [
+      "2026-12"
+    ],
+    "selected_month": "2026-12",
+    "page": 1,
+    "page_count": 1
+  },
+  "materials": {
+    "version": 1,
+    "section": "materials",
+    "cards": [
+      {
+        "title": "필라멘트 스풀",
+        "rows": [],
+        "notes": [
+          "등록된 스풀이 없습니다."
+        ]
+      }
+    ]
+  },
+  "maintenance": {
+    "version": 1,
+    "section": "maintenance",
+    "cards": [
+      {
+        "title": "장비 사용시간",
+        "rows": [],
+        "notes": [
+          "기록된 누적시간 기준값이 없습니다."
+        ]
+      },
+      {
+        "title": "정비 이력",
+        "rows": [],
+        "notes": [
+          "저장된 정비 기록이 없습니다."
+        ]
+      }
+    ],
+    "baseline": null,
+    "usage_hours": null,
+    "maintenance_records": []
+  }
+}

@@ -9,10 +9,11 @@
 | 어디에 두나요 | 필요한 것 | 역할 |
 | --- | --- | --- |
 | 프린터 옆 네트워크 | P1S와 유선 또는 Wi-Fi로 통신 가능한 Windows x64 PC | 상태·카메라 수집, 기록 저장, 선택한 경우 영상 판독 |
+| 프린터 옆 네트워크 | [Ubuntu 서버](UBUNTU.md) | 한 대의 P1S를 수집하고 맥북과 iPhone에 같은 원격 주소 제공 |
 | 외출하는 사람 | 같은 소유자 계정의 Tailscale에 연결한 iPhone 또는 Mac | 집 서버의 HTTPS 주소로 접속해 조회·기록 |
 | 선택 사항 | 서버의 Ollama와 iPhone의 ntfy | 모델은 집에서 실행하고, 일반 경고 문구만 ntfy.sh로 전송 |
 
-실기 구성은 인텔 맥북의 Boot Camp Windows였습니다. 일반 Windows x64 PC도 같은 방식으로 설치할 수 있습니다. 새로 구성할 때는 보안 업데이트를 받는 운영체제를 사용하세요. [Windows 지원 안내](https://www.microsoft.com/en-us/windows/end-of-support) · [Ubuntu 대안](UBUNTU.md) · [Mac 서버 대안](REMOTE_ACCESS.md)
+처음에는 인텔 맥북의 Boot Camp Windows에서 실기 시험을 했습니다. 이후 Ubuntu 서버에서도 같은 P1S의 상태와 카메라 수신을 확인했습니다. 일반 Windows x64 PC도 같은 방식으로 설치할 수 있습니다. 새로 구성할 때는 보안 업데이트를 받는 운영체제를 사용하세요. [Windows 지원 안내](https://www.microsoft.com/en-us/windows/end-of-support) · [Ubuntu 대안](UBUNTU.md) · [Mac 서버 대안](REMOTE_ACCESS.md)
 
 ## 1. 집 PC 준비
 
@@ -236,14 +237,16 @@ curl -fsS -H "Origin: $server" -H 'Content-Type: application/json' \
 <a id="update"></a>
 ## 기존 서버 업데이트
 
-**적용 전에 확인하세요.** Windows 0.5.4 업데이트 도구는 주 프린터의 로컬 녹화 폴더를 설정합니다. 녹화를 원하지 않으면 이 업데이트를 실행하지 마세요. 이미 보조 AI를 사용하거나 새로 사용하려면 아래 [모델 포함 방법](#scout)을 먼저 확인하고 처음부터 모델을 포함해 빌드하세요. 기본 업데이트는 기존 보조 모델을 새 앱 폴더로 옮기지 않습니다. 같은 버전과 같은 푸시 구성으로 다시 실행하면 설치가 생략될 수 있습니다.
+**출력이 끝날 때까지 기다리려면** `-after-print.zip`으로 끝나는 업데이트를 사용하세요. 등록된 프린터 모두에서 서로 다른 최신 종료 또는 대기 보고 두 건을 확인한 후 교체합니다. 직접 만들 때는 아래 명령의 `build_upgrade.py` 인자에 `--after-print`를 추가하세요.
+
+**적용 전에 확인하세요.** Windows 0.5.6 업데이트 도구는 주 프린터의 로컬 녹화 폴더를 설정합니다. 녹화를 원하지 않으면 이 업데이트를 실행하지 마세요. 이미 보조 AI를 사용하거나 새로 사용하려면 아래 [모델 포함 방법](#scout)을 먼저 확인하고 처음부터 모델을 포함해 빌드하세요. 기본 업데이트는 기존 보조 모델을 새 앱 폴더로 옮기지 않습니다. 같은 버전과 같은 푸시 구성으로 다시 실행하면 설치가 생략될 수 있습니다.
 
 출력하지 않을 때 작업을 중지한 상태에서 `%ProgramData%\printowl`을 비공개 위치에 백업하세요. 설정·키·DB와 관련 파일이 들어 있습니다. 설치된 서버의 동작 상태를 원래대로 돌린 다음, 준비된 업데이트 ZIP을 사용하세요. 직접 만들 때는 uv가 설치된 환경에서 **업데이트할 버전의 소스**로 다음 명령을 실행합니다.
 
 ```powershell
 py -3 -m pip wheel --no-deps . --wheel-dir dist
-py -3 packaging\windows\build_upgrade.py dist\printowl-0.5.4-py3-none-any.whl dist --include-push
-Get-FileHash dist\printowl-0.5.4-windows-update-push.zip -Algorithm SHA256
+py -3 packaging\windows\build_upgrade.py dist\printowl-0.5.6-py3-none-any.whl dist --include-push
+Get-FileHash dist\printowl-0.5.6-windows-update-push.zip -Algorithm SHA256
 ```
 
 생성한 `.sha256`과 대조하고 집 PC에서 ZIP 전체를 풀어 `Update-Printowl.cmd`를 실행합니다. 기본 묶음은 ntfy 구성을 지원합니다. APNs 의존성이 필요한 서버는 [iPhone 서명 설정](../ios/README.md)과 `--include-push` 옵션 및 uv를 별도로 확인하세요. 재시작 후 집 PC의 `/healthz`, 원격 화면의 서버 버전과 기존 이력, 새 카메라 수신을 확인합니다.
@@ -263,8 +266,8 @@ Windows의 Bluetooth가 켜져 있고 PC가 깨어 있어야 한다. 한 시간 
 **모델 준비**　보조 AI가 필요하면 [Obico 가중치](https://github.com/TheSpaghettiDetective/obico-server/releases/download/ml-models-2026-11-23/model-weights-5a6b1be1fa.onnx)를 받아 [원본 체크섬](https://github.com/TheSpaghettiDetective/obico-server/blob/master/ml_api/model/model-weights.onnx.sha256)을 확인하세요. 빌드 도구도 파일의 SHA-256을 검사합니다. 위에서 wheel을 만든 뒤 모델 파일 경로를 지정해 다음 명령으로 업데이트를 만드세요.
 
 ```powershell
-py -3 packaging\windows\build_upgrade.py dist\printowl-0.5.4-py3-none-any.whl dist\scout --include-push --weights .\model-weights-5a6b1be1fa.onnx
-Get-FileHash dist\scout\printowl-0.5.4-windows-update-push.zip -Algorithm SHA256
+py -3 packaging\windows\build_upgrade.py dist\printowl-0.5.6-py3-none-any.whl dist\scout --include-push --weights .\model-weights-5a6b1be1fa.onnx
+Get-FileHash dist\scout\printowl-0.5.6-windows-update-push.zip -Algorithm SHA256
 ```
 
 `dist\scout` 안의 검증값과 대조한 뒤 그 폴더의 ZIP을 사용하세요. 설치할 때 합성 화면으로 모델을 점검합니다. 집 PC의 `/healthz`에서 `scout`을 확인합니다. `off`는 꺼짐, `waiting_layer`는 첫 레이어 대기, `running`은 실행 중입니다. `error`이면 15초 뒤 다시 시도합니다.

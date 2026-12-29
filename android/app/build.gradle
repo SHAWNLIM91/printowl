@@ -1,0 +1,27 @@
+plugins {
+    id 'com.android.application' version '8.11.1'
+}
+
+android {
+    namespace 'dev.printowl.monitor'
+    compileSdk 36
+    defaultConfig {
+        applicationId 'dev.printowl.monitor'
+        minSdk 26
+        targetSdk 36
+        versionCode 1
+        versionName '0.5.6'
+    }
+    testOptions {
+        unitTests.includeAndroidResources = true
+        unitTests.all {
+            systemProperty 'robolectric.dependency.repo.url', 'https://repo.maven.apache.org/maven2'
+            systemProperty 'user.home', System.getProperty('user.home')
+            systemProperty 'printowl.preview', System.getProperty('printowl.preview', '')
+        }
+    }
+}
+dependencies {
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.robolectric:robolectric:4.14.1'
+}

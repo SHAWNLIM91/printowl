@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
+from functools import partial
 import errno
 import html
 from hashlib import sha256
@@ -318,7 +319,9 @@ class App:
         self.push_sends = None
         self.push_delivery = None
         self.scout = self.recorder = None
+        self.wait_for_layer = False
         self.auto_vision = AutoVision(self._vision_sample, self._record_vision_alert, analyze=self._analyze_automatically,
+                                      confirm=partial(self._analyze_automatically, use_examples=False),
                                       record_evidence=self._record_vision_alert)
 
     def _connections(self):
@@ -332,7 +335,7 @@ class App:
         if not active:
             return None
         job_id, started_at = active
-        if self.scout and not recording and not link.layer_started(active):
+        if (self.scout or self.wait_for_layer) and not recording and not link.layer_started(active):
             return None
         frame = camera.latest_frame()
         received_at = timestamp(frame.received_at) if frame else None
@@ -360,13 +363,16 @@ class App:
                 return result
         return None
 
-    def _analyze_automatically(self, jpeg, earlier=None):
+    def _analyze_automatically(self, jpeg, earlier=None, *, use_examples=True):
         with self._vision_lock:
-            reference = self.store.vision_example(self._printer_key())
-            example_result = self._with_failure(jpeg, reference, earlier if not reference and self._compare_available else None)
-            if example_result:
-                self._reference_failed = False
-                return example_result
+            reference = None
+            if use_examples:
+                reference = self.store.vision_example(self._printer_key())
+                baseline = earlier if not reference and self._compare_available else None
+                example_result = self._with_failure(jpeg, reference, baseline)
+                if example_result:
+                    self._reference_failed = False
+                    return example_result
             if reference:
                 result = analyze_frame(jpeg, reference=reference)
                 self._reference_failed = bool(result.get("error"))
@@ -497,7 +503,7 @@ class App:
     def camera_status(self):
         camera = self.camera
         snapshot = camera.snapshot() if camera else {"status_label": "카메라 수신 미설정", "fresh": False}
-        snapshot["receipt"] = ("Mac 수신 " + local_time(snapshot["received_at"])) if snapshot.get("received_at") else ""
+        snapshot["receipt"] = ("서버 수신 " + local_time(snapshot["received_at"])) if snapshot.get("received_at") else ""
         snapshot["detail"] = (snapshot.get("error") or {}).get("reason") or (
             "P1S 인증 카메라 · 최신 프레임을 표시합니다." if camera
             else "프린터 등록에서 카메라 수신을 켜면 이곳에 영상이 표시됩니다.")
@@ -1520,12 +1526,33 @@ def make_server(store, host="127.0.0.1", port=8765, **options):
     return ThreadingHTTPServer((host, port), BoundHandler)
 
 
+def _camera_monitors(app, recording_dir=None, scout_model=None):
+    if sys.platform == "win32":
+        location = Path(__file__).resolve().parent.parent / "recording-path.txt"
+        if location.with_name("obico.onnx").is_file():
+            scout_model = location.with_name("obico.onnx")
+        if location.is_file():
+            recording_dir = location.read_text(encoding="utf-8-sig").strip()
+    if scout_model:
+        from guardian.fast_vision import Scout
+        app.scout = Scout(app, model_path=scout_model)
+        app.auto_vision.interval = 300
+    if recording_dir:
+        from guardian.recording import Recorder
+        app.recorder = Recorder(app, recording_dir)
+        app.auto_vision.report = app.recorder.report
+        app.auto_vision.compare = app._analyze_automatically
+
+
 def serve(db_path, host="127.0.0.1", port=8765, *, lan_config=None, secret=None, open_browser=False, camera_enabled=False,
-          remote_config=None, on_ready=None, on_notice=None):
+          remote_config=None, on_ready=None, on_notice=None, require_remote=False, recording_dir=None, scout_model=None,
+          wait_for_layer=False):
     """Run the dashboard. With ``lan_config`` and ``secret`` a read-only LAN link runs alongside."""
     from guardian.live_link import LiveLink  # local import keeps the offline dashboard import light
     from guardian.p1s_camera import CameraLink
 
+    if require_remote and not remote_config:
+        raise ValueError("Missing required remote configuration")
     store = Store(db_path)
     link = camera = server = setup = remote = remote_thread = app = push_thread = None
     fleet = native_push = ntfy_push = push_service = web_push_service = None
@@ -1538,6 +1565,7 @@ def serve(db_path, host="127.0.0.1", port=8765, *, lan_config=None, secret=None,
         setup = PrinterSetup(store) if lan_config is None else None
         server = make_server(store, host, port, link=link, camera=camera, printer_setup=setup)
         app = server.RequestHandlerClass.app
+        app.wait_for_layer = wait_for_layer
         fleet = PrinterFleet(app)
         if remote_config:
             from guardian.remote_read import make_remote_server
@@ -1580,6 +1608,8 @@ def serve(db_path, host="127.0.0.1", port=8765, *, lan_config=None, secret=None,
                                             native_push=native_push, ntfy_push=ntfy_push, web_push_service=web_push_service,
                                             fleet=fleet, **remote_config)
             except (OSError, ValueError) as error:
+                if require_remote:
+                    raise RuntimeError("원격 모니터를 시작할 수 없습니다.") from error
                 if isinstance(error, OSError) and error.errno == errno.EADDRINUSE:
                     message = "원격 연결 포트가 이미 사용 중입니다. Mac 대시보드는 열 수 있습니다."
                 else:
@@ -1610,18 +1640,11 @@ def serve(db_path, host="127.0.0.1", port=8765, *, lan_config=None, secret=None,
             print("%s · 대시보드: %s · 저장소: %s · %s" % (APP_NAME, address, db_path, status), flush=True)
         if camera:
             camera.start()
-        if sys.platform == "win32" and camera:
-            from guardian.recording import Recorder
-            location = Path(__file__).resolve().parent.parent / "recording-path.txt"
-            if location.with_name("obico.onnx").is_file():
-                from guardian.fast_vision import Scout
-                app.scout = Scout(app)
-                app.auto_vision.interval = 300
+        if camera:
+            _camera_monitors(app, recording_dir, scout_model)
+            if app.scout:
                 scout_thread = Thread(target=app.scout.run, args=(push_stopping,), daemon=True, name="printowl-scout")
-            if location.is_file():
-                app.recorder = Recorder(app, location.read_text(encoding="utf-8-sig").strip())
-                app.auto_vision.report = app.recorder.report
-                app.auto_vision.compare = app._analyze_automatically
+            if app.recorder:
                 movie_thread = Thread(target=app.recorder.run, args=(push_stopping,), daemon=True, name="printowl-video")
                 movie_thread.start()
         if scout_thread:

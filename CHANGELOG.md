@@ -10,6 +10,18 @@
 | [0.2.2 · AI Agent 개별 프로젝트 제출문](docs/releases/0.2.2.md) | 어떤 불편에서 시작했고, AI의 오판을 어떻게 다뤘을까요? |
 | [0.3.0 · 추가 개발과 실사진 검증](docs/releases/0.3.0.md) | 잔량 차감과 정비 알림을 어떻게 구현했고, 실사진에서 무엇을 놓쳤을까요? |
 
+## [0.5.6](https://github.com/SHAWNLIM91/printowl/releases/tag/v0.5.6) · Ubuntu 서버와 Android 개발판
+
+- [Ubuntu 설치 안내](README.ko.md#ubuntu-서버-설치)에 배포 파일 검증과 사용자 서비스 설정을 추가했습니다. 실제 P1S 한 대에서 Ubuntu 서버의 실시간 상태와 카메라 갱신을 확인했습니다. 맥에서 HTTPS 응답과 사진 두 장을 확인했고, iPhone에서도 서버 버전과 갱신되는 화면을 확인했습니다.
+- [Android 8.0 이상용 개발판](android/README.md)에 오프라인 데모, 원격 출력 화면, 작업 이력, 스풀·정비 기록, 실패 사례 관리를 추가했습니다. 모의 환경과 합성 응답으로 시험했고 실기 검증은 남아 있습니다.
+- `printowl ubuntu check`로 장비 접속 없이 설정을 검사합니다. `printowl ubuntu serve`는 기존 Mac과 iPhone 앱에 같은 소유자 전용 주소를 제공합니다. 로컬 녹화와 보조 판독을 선택할 수 있습니다.
+- Windows 업데이트 빌드에 `--after-print`를 추가했습니다. 선택하면 모든 등록 프린터에서 작업 종료 또는 대기를 확인한 뒤 서버 교체를 시작합니다.
+
+## 0.5.5 · 확인 판독 분리 (0.5.6에 포함)
+
+- 첫 판독에는 저장한 사례를 사용할 수 있습니다. 이상을 의심하면 다음 사진을 저장 사례 없이 다시 읽습니다. 출력물 이탈은 같은 작업의 기준 사진으로 위치를 비교할 수 있습니다.
+- 서로 다른 사진 두 장에서 같은 이상을 확인해야 경고를 엽니다. 기존 알림 기준과 장비 제어 설정은 유지합니다.
+
 ## [0.5.4](https://github.com/SHAWNLIM91/printowl/releases/tag/v0.5.4) · 독립 저장소와 공개 기여
 
 - [printowl](https://github.com/SHAWNLIM91/printowl)에서 개발을 이어갑니다. [이전 릴리스](https://github.com/SHAWNLIM91/portfolio/releases)는 포트폴리오에 남겼습니다.

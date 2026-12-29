@@ -6,7 +6,7 @@
 
 ![The P1S connects to a Windows PC at home. A Mac and iPhone connect privately to that PC.](../assets/portfolio/server-map.svg)
 
-Leave one computer on the printer's network. Our tested setup used a Windows x64 host and a single P1S. The [Mac](REMOTE_ACCESS.md) and [Ubuntu](UBUNTU.md) paths have separate instructions. The Windows first-install ZIP is for a new installation. Existing users should read step 4 before changing anything.
+Leave one computer on the printer's network. We tested one P1S first on Windows x64 and then on Ubuntu. For Ubuntu, follow the [installation steps in the README](../README.md#ubuntu-server) and skip the Windows installer. See the [Mac guide](REMOTE_ACCESS.md) for another host option. The Windows first-install ZIP is for a new installation. Existing users should read step 4 before changing anything.
 
 ## 2. Install the Windows host
 
@@ -17,7 +17,7 @@ Use an idle printer, Bambu Studio and Tailscale on your own PC. Sign in to the s
 3. On the host, open the [local dashboard](http://127.0.0.1:8765/?view=print). Compare progress with Bambu Studio and check that the camera updates. Use only the private HTTPS address on your phone. Keep the local dashboard and printer ports off the public internet.
 
 ```powershell
-Get-FileHash .\printowl-0.5.4-windows-x64-install.zip -Algorithm SHA256
+Get-FileHash .\printowl-0.5.6-windows-x64-install.zip -Algorithm SHA256
 ```
 
 ![Simulated dashboard and mobile view of the same print.](../assets/portfolio/printowl-overview.png)
@@ -32,7 +32,7 @@ Test delivery with a test notification. Keep personally identifying information 
 
 ## 4. Check recording before updating
 
-The Windows updater sets up local recording on the primary printer. Recordings have no automatic expiry. If you do not want recording, skip the updater. Back up your private configuration and history before updating an idle host. The standard update omits model weights. If you use the detector, prepare a matching build first. See [update instructions](ALWAYS_ON.md#update).
+The Windows updater sets up local recording on the primary printer. Recordings have no automatic expiry. If you do not want recording, skip the updater. Back up your private configuration and history before updating an idle host. The `-after-print` ZIP waits for two new idle or finished reports from every registered printer before stopping the old service. The standard update and the waiting variant both omit model weights. If you use the detector, prepare a matching build first. See [update instructions](ALWAYS_ON.md#update).
 
 ## 5. Add another printer only after the first works
 

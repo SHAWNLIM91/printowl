@@ -70,7 +70,7 @@ def build_vision(scratch, weights):
     return archive
 
 
-def build(wheel, output_dir, *, include_push=False, weights=None):
+def build(wheel, output_dir, *, include_push=False, weights=None, wait_for_idle=False):
     match = WHEEL_NAME.fullmatch(wheel.name)
     if not match:
         raise ValueError("expected a platform-independent printowl wheel")
@@ -80,6 +80,8 @@ def build(wheel, output_dir, *, include_push=False, weights=None):
             raise ValueError("the printowl wheel is invalid")
     output_dir.mkdir(parents=True, exist_ok=True)
     name = f"printowl-{release}-windows-update" + ("-push" if include_push else "")
+    if wait_for_idle:
+        name += "-after-print"
     artifact = output_dir / f"{name}.zip"
     manifest = {"release": release, "wheel": wheel.name, "sha256": sha256(wheel.read_bytes()).hexdigest()}
     with TemporaryDirectory(prefix="printowl-windows-update-") as temporary:
@@ -88,6 +90,10 @@ def build(wheel, output_dir, *, include_push=False, weights=None):
             for script in ("Update-Printowl.cmd", "Update-Printowl.ps1"):
                 package.write(HERE / script, f"{name}/{script}")
             package.write(wheel, f"{name}/{wheel.name}")
+            if wait_for_idle:
+                guard = (HERE / "wait_for_idle.py").read_bytes()
+                manifest["idle_sha256"] = sha256(guard).hexdigest()
+                package.writestr(f"{name}/wait_for_idle.py", guard)
             if weights:
                 vision = build_vision(Path(temporary), weights)
                 manifest["vision_sha256"] = sha256(vision.read_bytes()).hexdigest()
@@ -106,6 +112,8 @@ if __name__ == "__main__":
     parser.add_argument("wheel", type=Path)
     parser.add_argument("output_dir", type=Path)
     parser.add_argument("--weights", type=Path)
+    parser.add_argument("--after-print", action="store_true", help="Wait for fresh idle reports before stopping the server")
     parser.add_argument("--include-push", action="store_true", help="include optional APNs libraries for Windows x64")
     args = parser.parse_args()
-    print(build(args.wheel, args.output_dir, include_push=args.include_push, weights=args.weights))
+    print(build(args.wheel, args.output_dir, include_push=args.include_push, weights=args.weights,
+                wait_for_idle=args.after_print))
