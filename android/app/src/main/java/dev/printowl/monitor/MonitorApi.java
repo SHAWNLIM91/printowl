@@ -228,6 +228,12 @@ final class MonitorApi {
         return new Gallery(json(prefix + "vision/failure", new JSONObject().put("page", page)));
     }
 
+    void confirmTangle(String id) throws Exception {
+        if (id == null || !id.matches(INCIDENT)) throw new IllegalArgumentException();
+        JSONObject receipt = json(prefix + "vision/failure", new JSONObject().put("tangle", id));
+        if (!Boolean.TRUE.equals(receipt.opt("saved"))) throw new IOException();
+    }
+
     void markNormal(String id) throws Exception {
         if (!id.matches(INCIDENT)) throw new IllegalArgumentException();
         JSONObject receipt = json(prefix + "vision/normal", new JSONObject().put("incident_id", id));

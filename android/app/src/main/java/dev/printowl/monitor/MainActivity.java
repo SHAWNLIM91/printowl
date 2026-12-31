@@ -311,7 +311,7 @@ public final class MainActivity extends Ui {
             clickable(card, PANEL, 20, () -> open(item[0]));
         }
         if (api != null) button(body, "실패 사례 보기 · 등록", false, () -> open("failures"));
-        line(body, "printowl  ·  Android 0.5.6  ·  GPLv3", 13, SOFT, false, 22);
+        line(body, "printowl  ·  Android 0.5.7  ·  GPLv3", 13, SOFT, false, 22);
     }
 
     private void settings() {
@@ -598,7 +598,14 @@ public final class MainActivity extends Ui {
                 }));
     }
 
-    void inspectAlert(String id, String stamp, boolean reviewed) {
+    private boolean hasArchive() {
+        JSONArray capabilities = directory == null ? null : directory.optJSONArray("capabilities");
+        if (capabilities != null) for (int n = 0; n < capabilities.length(); n++)
+            if ("vision_archive".equals(capabilities.optString(n))) return true;
+        return false;
+    }
+
+    void inspectAlert(String id, String stamp, boolean reviewed, boolean pending, boolean summaryAvailable) {
         MonitorApi client = api;
         show(new AlertDialog.Builder(this).setTitle("경고 당시 사진  ·  " + stamp)
                 .setMessage("사진을 확인하고 있어요…").setNegativeButton("닫기", null));
@@ -607,6 +614,22 @@ public final class MainActivity extends Ui {
             if (!loading.isShowing()) return;
             AlertDialog.Builder details = new AlertDialog.Builder(this).setTitle("경고 당시 사진  ·  " + stamp)
                     .setView(preview(photo)).setNegativeButton("닫기", null);
+            if (!reviewed && pending && (summaryAvailable || hasArchive())) {
+                details.setNeutralButton("실제 엉킴", (d, i) ->
+                    show(new AlertDialog.Builder(this).setTitle("실제 엉킴으로 표시할까요?")
+                            .setMessage("경고 당시 사진을 엉킴 학습용으로 저장합니다. 감시와 알림은 계속됩니다.")
+                            .setView(preview(photo)).setNegativeButton("취소", null)
+                            .setPositiveButton("엉킴 확인", (dlg, which) -> {
+                                if (client != api || live == null || !live.canConfirmTangle(id)) {
+                                    message("경고가 변경됐어요. 최신 사진을 확인하세요.");
+                                    return;
+                                }
+                                write(() -> {
+                                    client.confirmTangle(id);
+                                    return "실제 엉킴으로 저장했어요.";
+                                });
+                            })));
+            }
             if (!reviewed) details.setPositiveButton("정상으로 기록", (d,i) ->
                     show(new AlertDialog.Builder(this).setTitle("정상 출력으로 확인했나요?")
                             .setMessage("이 경고의 반복 알림과 대기 중인 자동 일시정지가 중단될 수 있어요. 서버에 정상 사례로 기록합니다.")

@@ -7,9 +7,11 @@
 
 **A local monitor for the Bambu Lab P1S.** Check the camera, get a phone alert when filament looks tangled, and keep print history on a computer you own. You decide when to stop a print.
 
-**New in 0.5.6** · Run a single P1S on [Ubuntu](#ubuntu-server), try the [Android demo](../android/README.md), or read [how the second image is checked](../CHANGELOG.md).
+**New in 0.5.7** · Review the frame that triggered an alert on Mac, [iPhone](../ios/README.md) or [Android](../android/README.md). Mark it normal or confirm a tangle. Each printer shows its photo counts and the last completed training run.
 
-[한국어](../README.ko.md) · [Try the demo](#try-the-demo) · [Connect a P1S](../docs/GETTING_STARTED.md) · [Download 0.5.6](https://github.com/SHAWNLIM91/printowl/releases/tag/v0.5.6) · [Contribute](../CONTRIBUTING.md) · [GPLv3](../LICENSE)
+The optional [Ubuntu training worker](../docs/LEARNING.md) checks for new reviews at midnight. It keeps evaluation jobs separate and saves a candidate for inspection. The live detector stays in place.
+
+[한국어](../README.ko.md) · [Try the demo](#try-the-demo) · [Connect a P1S](../docs/GETTING_STARTED.md) · [Download 0.5.7](https://github.com/SHAWNLIM91/printowl/releases/tag/v0.5.7) · [Contribute](../CONTRIBUTING.md) · [GPLv3](../LICENSE)
 
 ![A real iPhone alert after three suspected tangles next to the P1S camera view of loose yellow filament.](../assets/portfolio/printowl-p1s-2026-12-26.svg)
 
@@ -35,7 +37,7 @@ With the terminal open, compare a [normal print](http://127.0.0.1:8765/?view=pri
 
 | Feature | Evidence and limits |
 | --- | --- |
-| Status and camera | One real P1S was tested on Windows and later on Ubuntu. A Mac received fresh status and distinct JPEGs over HTTPS. The owner also confirmed live images on iPhone. Android has simulator tests only. |
+| Status and camera | One real P1S was tested on Windows and later on Ubuntu. A Mac received fresh status and distinct JPEGs over HTTPS. The owner also confirmed live images on iPhone. Android live monitoring still needs field verification. |
 | Tangle alerts | The photo above shows one real incident. The original Windows setup used separate Obico weights, OpenCV and phone notifications. Alert delivery and recording during an Ubuntu print still need field testing. |
 | History | Save failure examples per printer, track spools, and review maintenance. A stored photo can help the local model compare frames. |
 | Several printers | Two simulated printers with the same job ID kept separate records. Real multi-printer throughput is still unknown. |
@@ -49,7 +51,7 @@ P1S → Ubuntu (one collector) → Tailscale HTTPS :8443 → Mac, iPhone or Andr
              └─ local dashboard :8765 and history
 ```
 
-**1. Install on a new host.** Use Bash as the account that will run printowl. You need Python 3.9+, `python3-venv`, curl and [Tailscale](https://tailscale.com/docs/install/linux). Keep Ubuntu on the same LAN as the P1S. Copy the trusted Bambu Studio printer CA file to `~/printer.cer`. These commands use the [0.5.6 release](https://github.com/SHAWNLIM91/printowl/releases/tag/v0.5.6) and stop if a printowl configuration or data folder exists.
+**1. Install on a new host.** Use Bash as the account that will run printowl. You need Python 3.9+, `python3-venv`, curl and [Tailscale](https://tailscale.com/docs/install/linux). Keep Ubuntu on the same LAN as the P1S. Copy the trusted Bambu Studio printer CA file to `~/printer.cer`. These commands use the [0.5.7 release](https://github.com/SHAWNLIM91/printowl/releases/tag/v0.5.7) and stop if a printowl configuration or data folder exists.
 
 ```bash
 (
@@ -59,18 +61,18 @@ P1S → Ubuntu (one collector) → Tailscale HTTPS :8443 → Mac, iPhone or Andr
   app="$HOME/.local/share/printowl"
   test ! -e "$cfg" && test ! -e "$app" || { echo "Existing printowl installation"; exit 1; }
   test -f "$HOME/printer.cer" || { echo "Missing ~/printer.cer"; exit 1; }
-  base=https://github.com/SHAWNLIM91/printowl/releases/download/v0.5.6
+  base=https://github.com/SHAWNLIM91/printowl/releases/download/v0.5.7
   tmp=$(mktemp -d)
   cd "$tmp"
-  curl -fLO "$base/printowl-0.5.6-ubuntu.tar.gz"
+  curl -fLO "$base/printowl-0.5.7-ubuntu.tar.gz"
   curl -fLO "$base/SHA256SUMS"
-  grep '  printowl-0.5.6-ubuntu\.tar\.gz$' SHA256SUMS | sha256sum -c -
-  tar -xzf printowl-0.5.6-ubuntu.tar.gz
-  cd printowl-0.5.6-ubuntu
+  grep '  printowl-0.5.7-ubuntu\.tar\.gz$' SHA256SUMS | sha256sum -c -
+  tar -xzf printowl-0.5.7-ubuntu.tar.gz
+  cd printowl-0.5.7-ubuntu
   sha256sum -c SHA256SUMS
   install -d -m 700 "$cfg" "$app"
   python3 -m venv "$app/venv"
-  "$app/venv/bin/python" -m pip install --no-index --no-deps ./printowl-0.5.6-py3-none-any.whl
+  "$app/venv/bin/python" -m pip install --no-index --no-deps ./printowl-0.5.7-py3-none-any.whl
   install -m 600 "$HOME/printer.cer" "$cfg/printer.cer"
   install -m 600 packaging/linux/printowl.service "$app/printowl.service"
 )
@@ -114,7 +116,7 @@ P1S → Ubuntu (one collector) → Tailscale HTTPS :8443 → Mac, iPhone or Andr
 )
 ```
 
-**4. Connect privately.** Once the service is active and the local health check shows release `0.5.6`, share only the owner relay through Tailscale Serve. Follow any approval prompt. Keep both local ports off the public internet.
+**4. Connect privately.** Once the service is active and the local health check shows release `0.5.7`, share only the owner relay through Tailscale Serve. Follow any approval prompt. Keep both local ports off the public internet.
 
 ```bash
 tailscale serve --bg --https=8443 http://127.0.0.1:8770

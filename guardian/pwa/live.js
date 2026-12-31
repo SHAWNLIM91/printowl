@@ -208,7 +208,7 @@ function reviewView(ui, ctx) {
     ui.actions.hidden = alert.reviewed_normal !== false || !incidentID.test(id);
     ui.review.hidden = !ui.confirm.hidden;
     ui.reason.textContent = pending
-      ? '반복 알림을 종료하고 경고 사진 한 장을 집 서버에 정상 예시로 저장합니다.'
+      ? '반복 알림을 종료하고 경고 사진을 집 서버의 정상 사례에 추가합니다. 별도 학습에 사용할 수 있습니다.'
       : '이 경고의 반복 알림을 종료합니다.';
   }
 

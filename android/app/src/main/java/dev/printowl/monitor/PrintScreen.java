@@ -26,7 +26,9 @@ final class PrintScreen {
     final TextView cameraState, placeholder, visionState, observation, notice, recording;
     final ImageView camera;
     final View progress;
-    final LinearLayout alertBox;
+    final LinearLayout alertBox, learningBox;
+    final TextView normalCount, tangleCount, generalCount, lastTraining, trainingPlan;
+    private String pendingIncident = "";
     private Bitmap frame;
     private String frameId = "", receivedAt = "";
 
@@ -96,6 +98,17 @@ final class PrintScreen {
         observation = ui.line(vision, "", 14, WHITE, false, 9);
         recording = ui.line(vision, "", 13, SOFT, false, 5);
         ui.line(vision, "엉킴이나 들뜸은 카메라로도 확인하세요.", 13, SOFT, false, 6);
+        learningBox = ui.card();
+        ui.line(learningBox, "사진과 자동 학습", 17, WHITE, true, 0);
+        LinearLayout counts = ui.row(learningBox, 12);
+        normalCount = metric(counts, "정상");
+        tangleCount = metric(counts, "실제 엉킴");
+        generalCount = metric(counts, "일반 실패");
+        normalCount.setTextColor(MINT);
+        tangleCount.setTextColor(AMBER);
+        lastTraining = ui.line(learningBox, "", 14, WHITE, false, 14);
+        trainingPlan = ui.line(learningBox, "", 13, SOFT, false, 6);
+        learningBox.setVisibility(View.GONE);
         notice = ui.line(ui.body, "", 14, AMBER, false, 12);
         notice.setVisibility(View.GONE);
     }
@@ -189,10 +202,42 @@ final class PrintScreen {
         recording.setText(value(vision, "recording", ""));
         recording.setVisibility(recording.length() == 0 ? View.GONE : View.VISIBLE);
         notice.setVisibility(View.GONE);
-        showAlert(vision.optJSONObject("alert"));
+        JSONObject learning = vision.optJSONObject("learning");
+        showLearning(learning);
+        showAlert(vision.optJSONObject("alert"), learning);
     }
 
-    private void showAlert(JSONObject alert) {
+    private void showLearning(JSONObject data) {
+        learningBox.setVisibility(View.GONE);
+        if (data == null) return;
+        for (String key : new String[]{"normal", "loose_filament", "general", "normal_jobs", "loose_filament_jobs"}) {
+            if (data.optInt(key, -1) < 0 || data.optInt(key) > 300) return;
+        }
+        normalCount.setText(data.optInt("normal") + "장");
+        tangleCount.setText(data.optInt("loose_filament") + "장");
+        generalCount.setText(data.optInt("general") + "장");
+        boolean midnight = data.optBoolean("midnight");
+        String when = midnight ? "아직 없음" : "확인 불가";
+        if (!data.isNull("last_trained_at")) {
+            try {
+                when = OffsetDateTime.parse(data.optString("last_trained_at")).atZoneSameInstant(ZoneId.systemDefault())
+                        .format(DateTimeFormatter.ofPattern("yyyy.MM.dd HH:mm", Locale.ROOT));
+            } catch (DateTimeParseException invalid) { when = "시각 미확인"; }
+        }
+        lastTraining.setText("마지막 학습  " + when);
+        int normal = data.optInt("normal_jobs"), tangle = data.optInt("loose_filament_jobs");
+        String plan = midnight ? "새 자료가 있으면 매일 00:00에 학습합니다.\n" : "";
+        if (midnight && (normal < 2 || tangle < 2)) {
+            plan += "서로 다른 출력이 각각 2건 필요해요. 정상 " + normal + "건 · 엉킴 " + tangle + "건\n";
+        }
+        trainingPlan.setText(plan + "일반 실패 사진은 비교에만 사용합니다.");
+        learningBox.setVisibility(View.VISIBLE);
+    }
+
+    boolean canConfirmTangle(String id) { return !id.isEmpty() && id.equals(pendingIncident); }
+
+    private void showAlert(JSONObject alert, JSONObject learning) {
+        pendingIncident = "";
         alertBox.removeAllViews();
         alertBox.setVisibility(alert == null ? View.GONE : View.VISIBLE);
         if (alert == null) return;
@@ -204,7 +249,12 @@ final class PrintScreen {
         if (!extra.isEmpty()) ui.line(alertBox, extra, 13, AMBER, false, 7);
         if (!demo && id.matches(MonitorApi.INCIDENT)) {
             String stamp = time(alert.optString("received_at"));
-            ui.button(alertBox, "경고 사진 보기  ·  " + stamp, false, () -> ui.inspectAlert(id, stamp, reviewed));
+            boolean saved = learning != null && learning.optBoolean("tangle_saved");
+            boolean pending = !reviewed && !saved && "pending".equals(alert.optString("example"));
+            if (pending) pendingIncident = id;
+            if (saved) ui.line(alertBox, "실제 엉킴으로 저장됨 · 감시는 계속됩니다", 14, MINT, true, 6);
+            ui.button(alertBox, "경고 사진 보기  ·  " + stamp, false,
+                    () -> ui.inspectAlert(id, stamp, reviewed, pending, learning != null));
         }
     }
 
@@ -233,6 +283,8 @@ final class PrintScreen {
     }
 
     void disconnected(String reason) {
+        pendingIncident = "";
+        learningBox.setVisibility(View.GONE);
         clearFrame("새 사진 대기 중");
         state.setText("연결 확인");
         state.setTextColor(AMBER);

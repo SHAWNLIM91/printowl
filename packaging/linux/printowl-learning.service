@@ -1,0 +1,21 @@
+[Unit]
+Description=printowl offline review comparison
+After=printowl.service
+ConditionPathExists=%h/.local/opt/printowl-learning/ready
+
+[Service]
+Type=exec
+WorkingDirectory=%h/.local/opt/printowl-learning
+ExecStart=%h/.local/opt/printowl-learning/venv/bin/python -B -s evals/vision/tangle/ubuntu_idle.py
+UMask=0077
+Nice=15
+CPUQuota=100%
+IOWeight=10
+MemoryHigh=2304M
+MemoryMax=3G
+MemorySwapMax=0
+RuntimeMaxSec=2h
+TimeoutStopSec=15s
+KillMode=control-group
+NoNewPrivileges=yes
+Environment=PYTHONNOUSERSITE=1 HF_HUB_OFFLINE=1 HF_HUB_DISABLE_TELEMETRY=1

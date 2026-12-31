@@ -1,0 +1,11 @@
+[Unit]
+Description=Check printowl reviews at 00:00 local time
+
+[Timer]
+OnCalendar=*-*-* 00:00:00
+AccuracySec=1s
+Persistent=false
+Unit=printowl-learning.service
+
+[Install]
+WantedBy=timers.target

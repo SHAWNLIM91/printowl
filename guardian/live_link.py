@@ -31,7 +31,7 @@ from guardian import inventory
 from guardian import harness
 from guardian.live_input import normalize_live_document
 from guardian.p1s_lan import (
-    MQTT_USERNAME, LinkError, MqttSession, ReportState, classify_exception, decode_report, open_tls_socket,
+    MQTT_USERNAME, LinkError, MqttSession, ReportState, StatusSession, classify_exception, decode_report, open_tls_socket,
 )
 
 
@@ -90,13 +90,20 @@ class LiveLink:
     """One printer, one background reader thread, read-only."""
 
     def __init__(self, config, secret, store, *, connector=None, now=None, monotonic=None,
-                 max_age=30, rules=None, eval_interval=5.0, window=WINDOW):
+                 max_age=30, rules=None, eval_interval=5.0, window=WINDOW, refresh_job_state=False):
         self.config = config
         self._secret = secret  # never copied into snapshots, documents, logs or the store
         self.store = store
         self._connector = connector or open_tls_socket
         self._now = now or utc_now
         self._monotonic = monotonic or time.monotonic
+        self._refresh_job_state = refresh_job_state is True
+        self._next_query = 0
+        self._query_mono = None
+        self._last_query = None
+        self._query_attempt = 0
+        self._midnight_query = None
+        self._query_count = 0
         self.max_age = max_age
         self.rules = dict(rules or LAN_RULES)
         self.eval_interval = eval_interval
@@ -282,6 +289,34 @@ class LiveLink:
             self.state_since = self._now().isoformat()
         self.state = state
 
+    def _refresh_if_needed(self, session):
+        """Run only on the reader thread. A query never counts as a report."""
+        if not self._refresh_job_state or self._stop.is_set():
+            return
+        now = self._now()
+        mono = self._monotonic()
+        local = now.astimezone()
+        # Renew the observation before the server-local midnight check even on a quiet, long-lived link.
+        midnight = (local.hour == 23 and local.minute == 59 and local.second >= 15
+                    and self._midnight_query != local.date())
+        with self._lock:
+            state = self.report_state.fields.get("gcode_state")
+            if state:
+                self._query_attempt = 0
+            if (state and not midnight) or (mono < self._next_query and not midnight):
+                return
+            if self._query_mono is not None and mono - self._query_mono < 30:
+                return
+            self._query_mono = mono
+            self._next_query = mono + (60, 300, 900)[min(self._query_attempt, 2)]
+            self._query_attempt += 1
+            if midnight:
+                self._midnight_query = local.date()
+        session.request_status()
+        with self._lock:
+            self._last_query = now.isoformat()
+            self._query_count += 1
+
     # ---- session loop -----------------------------------------------------
     def run_session(self):
         """Connect, subscribe and read until the session ends. Returns the LinkError."""
@@ -295,11 +330,15 @@ class LiveLink:
                 self._active_sock = sock
             if self._stop.is_set():
                 raise LinkError("connection_closed")  # stop() arrived during TCP/TLS connect
-            session = MqttSession(sock, clock=self._monotonic, should_stop=self._stop.is_set)
+            session_type = StatusSession if self._refresh_job_state else MqttSession
+            session = session_type(sock, clock=self._monotonic, should_stop=self._stop.is_set)
             session.open(MQTT_USERNAME, self._secret, self.config.topic)
             established = True
             with self._lock:
                 self.report_state.reset()  # values from an earlier session are not current
+                self._printing_since = None
+                if self._query_attempt == 0:
+                    self._next_query = 0
                 self._new_inventory_session = True
                 self.sessions += 1
                 self.session_started_at = self._now().isoformat()
@@ -309,6 +348,7 @@ class LiveLink:
             while not self._stop.is_set():
                 for payload in session.poll():
                     self._safe_handle(payload)
+                self._refresh_if_needed(session)
                 if session.retained_ignored != retained_seen:
                     with self._lock:
                         self.retained_ignored += session.retained_ignored - retained_seen
@@ -445,7 +485,10 @@ class LiveLink:
                 "last_evaluation": dict(self.last_evaluation) if self.last_evaluation else None,
                 "camera": "미확인 · 카메라 수신 경로 미구현(AT-02 미검증)",
                 "vision": "미확인 · 실기 영상 추론 없음",
-                "control": "없음 · 읽기 전용(토픽 발행·장비 제어 없음)",
+                "status_query": {"enabled": self._refresh_job_state, "sent": self._query_count,
+                                 "last_sent_at": self._last_query},
+                "control": ("없음 · 고정된 전체 상태 조회만 허용" if self._refresh_job_state
+                            else "없음 · 읽기 전용(토픽 발행·장비 제어 없음)"),
                 "verification": "AT-01 실기 검증 전 · 이 수신이 프로젝트 경로의 통과 증거가 되려면 실기 절차 기록이 필요",
                 "server_clock": at.isoformat(),
             }

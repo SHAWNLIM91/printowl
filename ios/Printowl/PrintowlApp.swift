@@ -224,11 +224,15 @@ private struct MonitorScreen: View {
     @State private var failureChoice: PhotosPickerItem?
     @State private var showCases = false
     @State private var casePage = 0
+    @State private var caseLabel = "normal"
+    @State private var caseRevision = 0
+    @State private var removingCase: String?
     @State private var cases: PrinterMonitor.FailurePage?
     @State private var caseError = false
     @State private var failureMessage = ""
     @State private var savingFailure = false
     @State private var reviewCandidate: VisionAlert?
+    @State private var tangleCandidate: VisionAlert?
     @State private var reviewing = false
     @State private var reviewMessage: String?
     @State private var confirmedNormal: String?
@@ -315,16 +319,22 @@ private struct MonitorScreen: View {
                 )
             }
         }
-        .onChange(of: monitor.visionAlert?.id) { reviewMessage = nil }
+        .onChange(of: monitor.visionAlert?.id) {
+            reviewMessage = nil
+            tangleCandidate = nil
+            reviewCandidate = nil
+        }
         .confirmationDialog("이 경고를 정상으로 기록할까요?", isPresented: Binding(
             get: { reviewCandidate != nil }, set: { if !$0 { reviewCandidate = nil } }
         ), titleVisibility: .visible, presenting: reviewCandidate) { alert in
             Button("정상으로 기록") { Task { await markNormal(alert) } }
             Button("돌아가기", role: .cancel) {}
         } message: { alert in
-            Text(alert.example == "pending"
-                 ? "이 경고의 알림을 종료하고 판독 사진 한 장을 집 서버에 정상 예시로 저장합니다."
-                 : "현재 경고의 반복 알림을 종료합니다.")
+            if alert.example == "pending" && canArchive {
+                Text("이 경고의 알림을 종료하고 사진을 정상 사례에 추가합니다. 최근 300장까지 보관하며 별도 학습에 사용할 수 있습니다.")
+            } else {
+                Text(alert.example == "pending" ? "이 경고의 알림을 종료하고 사진을 정상 예시로 저장합니다." : "현재 경고의 반복 알림을 종료합니다.")
+            }
         }
     }
 
@@ -352,6 +362,9 @@ private struct MonitorScreen: View {
                 progressCard
                 cameraCard
                 visionCard
+                if monitor.connection == .connected, let learning = monitor.response?.vision.learning {
+                    learningCard(learning)
+                }
                 if monitor.statusIsCurrent && ["PRINTING", "PAUSED"].contains(snapshot?.jobState ?? "") {
                     filamentCard
                 }
@@ -536,13 +549,35 @@ private struct MonitorScreen: View {
         }
     }
 
+    private var canArchive: Bool {
+        guard case let .supported(server) = monitor.compatibility else { return false }
+        return server.capabilities.contains(ServerCapability.visionArchive.rawValue)
+    }
+
     private var caseLibrary: some View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 16) {
+                    if canArchive {
+                        Picker("사진 구분", selection: $caseLabel) {
+                            Text("정상 확인").tag("normal")
+                            Text("엉킴 확인").tag("loose_filament")
+                            Text("일반 실패").tag("")
+                        }
+                        .pickerStyle(.segmented)
+                        .onChange(of: caseLabel) { _, _ in
+                            cases = nil
+                            casePage = 0
+                            removingCase = nil
+                        }
+                    }
+                    Text(caseLabel.isEmpty ? "판독 비교용으로 등록한 사진입니다." :
+                         "종류별로 최근 300장까지 보관합니다. 학습과 평가에는 정상과 엉킴 각각 최소 2건의 출력이 필요합니다.")
+                        .font(.footnote).foregroundStyle(.secondary)
                     if let cases {
+                        if let jobs = cases.jobs { Text("학습 및 평가 대상 출력 \(jobs)건").font(.subheadline) }
                         if cases.count == 0 {
-                            Text("아직 등록한 실패사례가 없습니다.")
+                            Text("아직 저장한 사진이 없습니다.")
                         } else {
                             Text("총 \(cases.count)장 · 최신순").foregroundStyle(.secondary)
                             ForEach(cases.items.indices, id: \.self) { index in
@@ -552,8 +587,10 @@ private struct MonitorScreen: View {
                                         Image(uiImage: photo).resizable().scaledToFit()
                                             .clipShape(.rect(cornerRadius: 12))
                                     }
-                                    if let date = ISO8601DateFormatter().date(from: item.saved) {
-                                        Text(date.formatted(date: .abbreviated, time: .standard)).font(.caption)
+                                    if let date = displayTime(item.saved) { Text(date).font(.caption) }
+                                    if item.eligible == false { Text("학습 제외").font(.caption) }
+                                    if let digest = item.digest, !caseLabel.isEmpty {
+                                        Button("사진 삭제", role: .destructive) { removingCase = digest }
                                     }
                                 }
                             }
@@ -571,16 +608,34 @@ private struct MonitorScreen: View {
                 }.padding()
             }
             .id(casePage)
-            .navigationTitle("실패사례 목록")
+            .navigationTitle("프린터 사례 사진")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { Button("닫기") { showCases = false } }
-            .task(id: casePage) {
+            .confirmationDialog("이 사진을 서버에서 삭제할까요?", isPresented: Binding(
+                get: { removingCase != nil }, set: { if !$0 { removingCase = nil } }
+            ), titleVisibility: .visible, presenting: removingCase) { digest in
+                Button("사진 삭제", role: .destructive) {
+                    let kind = caseLabel
+                    guard let endpoint = MonitorEndpoint(address) else { return }
+                    Task {
+                        do {
+                            try await monitor.removeCase(digest, label: kind, endpoint: endpoint)
+                            caseRevision += 1
+                        } catch {
+                            if caseLabel == kind { cases = nil; caseError = true }
+                        }
+                    }
+                }
+            }
+            .task(id: "\(address)|\(printerID)|\(caseLabel)|\(casePage)|\(caseRevision)") {
                 cases = nil
                 caseError = false
                 do {
                     guard let endpoint = MonitorEndpoint(address) else { throw MonitorError.invalidResponse }
-                    let result = try await monitor.failurePage(casePage, endpoint: endpoint)
+                    let result = try await monitor.failurePage(casePage, label: caseLabel.isEmpty ? nil : caseLabel,
+                                                               endpoint: endpoint)
                     guard !Task.isCancelled, endpoint.address == MonitorEndpoint(address)?.address else { return }
+                    if casePage > 0 && result.items.isEmpty { casePage = 0; return }
                     cases = result
                 } catch { if !Task.isCancelled { caseError = true } }
             }
@@ -626,8 +681,13 @@ private struct MonitorScreen: View {
                         }
                 }.disabled(savingFailure).padding(.top, 6)
             }
-            Button { casePage = 0; cases = nil; showCases = true } label: {
-                Label("실패사례 목록", systemImage: "photo.stack")
+            Button {
+                casePage = 0
+                caseLabel = canArchive ? "normal" : ""
+                cases = nil
+                showCases = true
+            } label: {
+                Label(canArchive ? "정상 · 엉킴 · 실패사례 목록" : "실패사례 목록", systemImage: "photo.stack")
             }.sheet(isPresented: $showCases, onDismiss: { cases = nil }) { caseLibrary }
             if !failureMessage.isEmpty { Text(failureMessage).font(.footnote) }
             if let time = displayTime(monitor.frameReceivedAt ?? snapshot?.camera.receivedAt) {
@@ -637,6 +697,39 @@ private struct MonitorScreen: View {
             }
         }
         .monitorCard()
+    }
+
+    private func learningCard(_ info: LearningSummary) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Label("사진과 자동 학습", systemImage: "photo.stack")
+                .font(.headline).accessibilityAddTraits(.isHeader)
+            HStack(alignment: .top, spacing: 8) {
+                learningCount("정상", info.normal, .mint)
+                learningCount("실제 엉킴", info.looseFilament, Self.warning)
+                learningCount("일반 실패", info.general, .primary)
+            }
+            Divider()
+            Text("마지막 학습  " + (displayTime(info.lastTrainedAt) ?? (info.midnight ? "아직 없음" : "확인 불가")))
+                .font(.subheadline.monospacedDigit())
+            if info.midnight {
+                Text("새 자료가 있으면 매일 00:00에 학습합니다.")
+                if info.normalJobs < 2 || info.looseFilamentJobs < 2 {
+                    Text("서로 다른 출력이 각각 2건 필요해요. 정상 \(info.normalJobs)건 · 엉킴 \(info.looseFilamentJobs)건")
+                }
+            }
+            Text("일반 실패 사진은 비교에만 사용합니다.")
+        }
+        .font(.footnote)
+        .monitorCard()
+    }
+
+    private func learningCount(_ title: String, _ count: Int, _ color: Color) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title).foregroundStyle(Self.secondaryText)
+            Text("\(count)장").monospacedDigit().font(.headline).foregroundStyle(color)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
     }
 
     private var visionCard: some View {
@@ -691,7 +784,22 @@ private struct MonitorScreen: View {
                     Text("자동 일시정지 꺼짐 · P1S 제어 확인 필요").font(.footnote)
                 }
                 if alert.example == "pending" {
-                    ReviewPhoto(monitor: monitor, address: address, incident: alert.id).id(alert.id)
+                    let saved = monitor.response?.vision.learning?.tangleSaved == true
+                    if saved {
+                        Label("실제 엉킴으로 저장됨 · 감시는 계속됩니다", systemImage: "checkmark.circle")
+                            .font(.footnote).foregroundStyle(.mint)
+                    }
+                    ReviewPhoto(monitor: monitor, address: address, incident: alert.id,
+                                confirmTangle: canArchive && !saved ? { tangleCandidate = alert } : nil)
+                        .id(alert.id)
+                        .disabled(reviewing)
+                        .confirmationDialog("이 경고 사진에 엉킴이 보이나요?", isPresented: Binding(
+                            get: { tangleCandidate != nil }, set: { if !$0 { tangleCandidate = nil } }
+                        ), titleVisibility: .visible, presenting: tangleCandidate) { candidate in
+                            Button("엉킴 확인") { Task { await markTangle(candidate) } }
+                        } message: { _ in
+                            Text("경고 사진을 엉킴 학습용으로 저장합니다. 감시와 알림은 계속됩니다.")
+                        }
                 }
                 if alert.reviewedNormal != nil {
                     Button("정상으로 표시") { reviewCandidate = alert }
@@ -702,6 +810,20 @@ private struct MonitorScreen: View {
             if let reviewMessage { Text(reviewMessage).font(.footnote).foregroundStyle(.secondary) }
         }
         .monitorCard(fill: normal ? Self.accent.opacity(0.09) : Self.warning.opacity(0.09))
+    }
+
+    private func markTangle(_ alert: VisionAlert) async {
+        guard let endpoint = MonitorEndpoint(address), !reviewing, canArchive,
+              monitor.visionAlert?.id == alert.id, monitor.visionAlert?.example == "pending",
+              monitor.response?.vision.learning?.tangleSaved != true else { return }
+        reviewing = true
+        defer { reviewing = false }
+        do {
+            try await monitor.confirmTangle(alert.id, endpoint: endpoint)
+            if monitor.visionAlert?.id == alert.id { reviewMessage = "실제 엉킴으로 저장했습니다." }
+        } catch {
+            if monitor.visionAlert?.id == alert.id { reviewMessage = "저장 여부를 목록에서 확인하세요." }
+        }
     }
 
     private func markNormal(_ alert: VisionAlert) async {
@@ -806,6 +928,7 @@ private struct ReviewPhoto: View {
     let monitor: PrinterMonitor
     let address: String
     let incident: String
+    let confirmTangle: (() -> Void)?
     @State private var photo: UIImage?
     @State private var failed = false
 
@@ -815,7 +938,12 @@ private struct ReviewPhoto: View {
                 Image(uiImage: photo).resizable().scaledToFit()
                     .clipShape(RoundedRectangle(cornerRadius: 10))
                     .accessibilityLabel("경고를 확정한 사진")
-                Text("경고 판독 사진 · 정상 확인 시 다음 판독의 비교 예시로 사용합니다.")
+                if let confirmTangle {
+                    Text("경고 판독 사진 · 정상 확인 시 정상 사례에 저장하고 최신 한 장을 다음 판독에 참고합니다.")
+                    Button("실제 엉킴으로 표시", action: confirmTangle).buttonStyle(.bordered)
+                } else {
+                    Text("경고 판독 사진 · 정상 확인 시 다음 판독의 비교 예시로 사용합니다.")
+                }
             } else if failed {
                 Text("경고 사진을 불러오지 못했습니다. 현재 영상을 확인하세요.")
             } else {

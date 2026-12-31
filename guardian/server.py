@@ -345,15 +345,45 @@ class App:
         return VisionSample(f"live-lan:{job_id}", frame.frame_id, frame.received_at, frame.jpeg, started_at.isoformat())
 
     def register_failure(self, data):
-        if isinstance(data, dict) and set(data) == {"page"}:
-            key = self._printer_key()
-            return self.store.failure_page(key, data["page"]) if key else None
-        if not isinstance(data, dict) or set(data) != {"photo"}:
-            raise ValueError("expected photo")
+        """Handle owner-only photo requests on the selected printer."""
+        if not isinstance(data, dict):
+            raise ValueError("expected photo request")
         key = self._printer_key()
         if not key:
             return None
-        return self.store.register_failure(key, data["photo"])
+        if set(data) == {"page"}:
+            return self.store.failure_page(key, data["page"])
+        if set(data) == {"photo"}:
+            return self.store.register_failure(key, data["photo"])
+        if set(data) == {"training_index"} and data["training_index"] is True:
+            return self.store.training_index(key)
+        if (set(data) == {"training_photo"} and isinstance(data["training_photo"], str)
+                and re.fullmatch("[a-f0-9]{64}", data["training_photo"])):
+            return self.store.training_photo(key, data["training_photo"])
+        if set(data) == {"label", "page"}:
+            return self.store.case_page(key, data["label"], data["page"])
+        if (set(data) == {"label", "remove"} and data["label"] in ("normal", "loose_filament")
+                and isinstance(data["remove"], str) and re.fullmatch("[a-f0-9]{64}", data["remove"])):
+            with self._vision_review_lock:
+                removed = self.store.remove_case(key, data["label"], data["remove"])
+                if removed and data["label"] == "normal":
+                    self._reference_failed = False
+                return {"removed": removed}
+        if (set(data) == {"tangle"} and isinstance(data["tangle"], str)
+                and re.fullmatch("vision-loose-[a-f0-9]{24}", data["tangle"])):
+            with self._vision_review_lock:
+                state = self._lan_state(read_only=True)
+                status = state.get("status", {})
+                if (status.get("freshness") != "fresh" or status.get("current_job_state") != "PRINTING"
+                        or not state.get("job_key") or key != self._printer_key()):
+                    return None
+                incident, normal = self._latest_vision_review(state["events"])
+                if normal or not incident or incident["incident_id"] != data["tangle"]:
+                    return None
+                if self.store.confirm_tangle(key, incident):
+                    return {"saved": True}
+                return None
+        raise ValueError("unknown photo request")
 
     def _with_failure(self, jpeg, reference=None, earlier=None):
         failure = self.store.failure_reference(self._printer_key(), jpeg)
@@ -451,6 +481,7 @@ class App:
         auto = state.get("auto_vision", {})
         alert = auto.get("alert")
         return {"version": 1, "print": mobile_snapshot(state), "vision": {
+            "learning": self.store.learning_summary(self._printer_key(), (alert or {}).get("id")),
             "state": auto.get("state", "waiting"),
             "recording": self.recorder.summary if self.recorder else None, "observation": auto.get("observation"),
             "received_at": auto.get("received_at"),
@@ -787,7 +818,9 @@ class App:
             identity = e(alert["id"])
             if alert["example"] == "pending":
                 html += (f"<img src='/vision/evidence.jpg?incident={identity}' alt='경고 판독 사진' style='width:100%'>"
-                         "<p>정상 확인 시 이 사진을 로컬 판독의 정상 예시로 저장합니다.</p>")
+                         "<p>정상으로 확인하면 이 사진을 정상 사례에 추가합니다. 최근 300장까지 보관하며 별도 학습에 사용할 수 있습니다.</p>"
+                         "<details><summary>실제 엉킴으로 저장</summary><p>사진을 엉킴 학습용으로 저장합니다. 감시와 알림은 계속됩니다.</p>"
+                         f"<button type='button' data-tangle='{identity}'>엉킴 확인</button><span role='status'></span></details>")
             html += (f"<form method='post' action='/vision/normal' onsubmit=\"return confirm('정상으로 확인할까요?')\">"
                      f"<input type='hidden' name='incident_id' value='{identity}'><button>정상으로 표시</button></form>")
         return html + "</section>"
@@ -830,9 +863,11 @@ class App:
                                    cli_override=not setup and bool(self.link), windows=sys.platform == "win32")
         if self.store.vision_example(self._printer_key()):
             printer += ("<section class='wide'><h2>Vision 정상 예시</h2>"
-                        "<p>이 프린터에서 정상으로 확인한 최근 사진 한 장을 로컬 판독에 사용합니다.</p>"
-                        "<form method='post' action='/vision/forget'><button class='sec'>정상 예시 삭제</button>"
-                        "</form></section>")
+                        "<p>최근 한 장을 비교에 사용합니다. 개별 삭제는 출력 화면의 정상 사례 목록에서 할 수 있습니다.</p>"
+                        "<details><summary>이 프린터의 정상 사례 모두 삭제</summary>"
+                        "<form method='post' action='/vision/forget'><input type='hidden' name='scope' value='all'>"
+                        "<button class='sec'>사진을 모두 삭제합니다</button>"
+                        "</form></details></section>")
         if self.fleet and self.fleet.can_add():
             printer += printer_settings(None, True, context, adding=True, windows=sys.platform == "win32")
         if self.fleet and self.fleet.restore_error:
@@ -1230,9 +1265,9 @@ class App:
             return view_url("lan", False, "print", msg="작업 또는 경고가 바뀌었습니다.", msg_level="warn")
         if path == "/vision/forget":
             with self._vision_review_lock:
-                self.store.forget_example(self._printer_key())
+                self.store.forget_example(self._printer_key(), all_cases=form.get("scope") == "all")
                 self._reference_failed = False
-            return view_url("lan", False, "settings", msg="저장된 정상 예시를 삭제했습니다.")
+            return view_url("lan", False, "settings", msg="이 프린터의 정상 예시를 삭제했습니다.")
         if path == "/microsd/checks":
             device_key = self._printer_key()
             if scenario != "lan" or not device_key or form.get("device_key") != device_key:

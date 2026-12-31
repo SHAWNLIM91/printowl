@@ -88,6 +88,14 @@ progress { width: 100%; height: .65rem; display: block; margin: .2rem 0 .65rem; 
 #camera { padding: 0; overflow: hidden; }
 #camera h2, #camera-status { margin: .72rem 1.15rem; }
 #frame { width: 100%; aspect-ratio: 16 / 9; object-fit: contain; display: block; background: #151517; }
+#learning-stats { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); margin: .9rem 0; gap: .45rem; }
+#learning-stats div { display: grid; gap: .28rem; border-left: 2px solid #9991ae; padding-left: .65rem; }
+#learning-stats div:first-child { border-color: #76dcbd; }
+#learning-stats div:nth-child(2) { border-color: #ffb66c; }
+#learning-stats dt { color: var(--muted); font-size: .83rem; }
+#learning-stats dd { margin: 0; font-size: 1.2rem; font-weight: 680; font-variant-numeric: tabular-nums; }
+#learning-last { font-size: .94rem; font-variant-numeric: tabular-nums; }
+#learning-plan { margin-top: .45rem; }
 #vision p { margin-top: .4rem; }
 #vision.alert { border-color: #be96ff; background: #322440; }
 #normal-review { margin-top: .65rem; }
@@ -315,12 +323,30 @@ async function showEvidence(incident) {
     await photo.decode();
     if (evidence !== current) return;
     photo.hidden = false;
-    hint.textContent = '경고 판독 사진 · 정상 확인 시 이 사진을 다음 로컬 판독의 정상 예시로 저장합니다.';
+    byID('tangle-review').hidden = !byID('tangle-saved').hidden;
+    hint.textContent = '경고 판독 사진 · 정상 확인 시 이 사진을 정상 사례에 추가합니다. 최신 한 장을 다음 판독에 참고하며 별도 학습에 사용할 수 있습니다.';
   } catch {
     if (evidence !== current) return;
     clearEvidence();
     hint.textContent = '경고 사진을 불러오지 못했습니다. 확인하기 전에 연결을 점검하세요.';
   }
+}
+
+function renderLearning(summary) {
+  byID('learning-card').hidden = !summary;
+  if (!summary) return;
+  byID('learning-normal').textContent = summary.normal + '장';
+  byID('learning-tangle').textContent = summary.loose_filament + '장';
+  byID('learning-general').textContent = summary.general + '장';
+  const stamp = summary.last_trained_at && new Date(summary.last_trained_at);
+  const when = stamp && !Number.isNaN(stamp.valueOf()) ?
+    stamp.toLocaleString('ko-KR', {year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false}) :
+    (summary.midnight ? '아직 없음' : '확인 불가');
+  byID('learning-last').textContent = '마지막 학습  ' + when;
+  const jobs = summary.normal_jobs < 2 || summary.loose_filament_jobs < 2 ?
+    ' 서로 다른 출력이 각각 2건 필요해요. 정상 ' + summary.normal_jobs + '건 · 엉킴 ' + summary.loose_filament_jobs + '건.' : '';
+  byID('learning-plan').textContent = (summary.midnight ? '새 자료가 있으면 매일 00:00에 학습합니다.' + jobs + ' ' : '') +
+    '일반 실패 사진은 비교에만 사용합니다.';
 }
 
 function renderVision(vision) {
@@ -341,6 +367,16 @@ function renderVision(vision) {
   const nextAlert = reviewedNormal ? null : (alert?.id ?? null);
   const pending = alert?.example === 'pending' && /^vision-loose-[0-9a-f]{24}$/.test(nextAlert);
   showEvidence(pending ? nextAlert : null);
+  const tangle = byID('tangle-confirm');
+  if (tangle.dataset.tangle !== (pending ? nextAlert : '')) {
+    tangle.dataset.tangle = pending ? nextAlert : '';
+    tangle.disabled = false;
+    tangle.nextElementSibling.textContent = '';
+    byID('tangle-review').open = false;
+  }
+  const saved = pending && vision.learning?.tangle_saved === true;
+  byID('tangle-saved').hidden = !saved;
+  byID('tangle-review').hidden = saved || !pending || byID('review-photo').hidden;
   byID('review-hint').hidden = !pending;
   if (nextAlert !== alertID) byID('normal-status').textContent = '';
   alertID = nextAlert;
@@ -400,6 +436,7 @@ async function poll() {
     byID('connection').dataset.tone = 'ok';
     renderStatus(data.print);
     renderVision(data.vision);
+    renderLearning(data.vision.learning);
     if (section === 'print') {
       try {
         await renderCamera(data.print.camera);
@@ -420,10 +457,14 @@ async function poll() {
     byID('status').textContent = '마지막으로 확인한 출력 정보';
     byID('print-details').replaceChildren();
     byID('camera-status').textContent = '카메라 연결 끊김';
+    renderLearning(null);
+    byID('tangle-saved').hidden = true;
     byID('vision-title').textContent = '자동 비전 감시';
     byID('vision').classList.remove('alert');
     byID('vision-detail').textContent = '자동 감시 상태 미수신';
     byID('normal-review').hidden = true;
+    byID('tangle-review').hidden = true;
+    byID('tangle-confirm').dataset.tangle = '';
     byID('normal-confirmation').hidden = true;
     byID('normal-status').textContent = '';
     clearEvidence();
@@ -692,6 +733,7 @@ byID('normal-confirm').addEventListener('click', async event => {
     await json('/api/v1/vision/normal', {incident_id: reviewID});
     if (!reviewID || reviewID !== alertID) return;
     renderVision({alert: {reviewed_normal: true}});
+    if (byID('case-library').open) byID('case-filter').dispatchEvent(new Event('change'));
     byID('normal-status').textContent = '정상 확인을 저장했습니다.';
   } catch {
     byID('normal-status').textContent = '정상 확인을 저장하지 못했습니다.';
@@ -737,12 +779,25 @@ _PAGE = f"""<!doctype html>
         <p class="status">비전이 엉킴을 놓칠 수 있습니다. 카메라로도 확인하세요.</p>
         <p id="vision-cycle"></p><p class="status" id="vision-notice"></p>
         <img hidden id="review-photo" alt="경고를 확정한 사진">
-        <p hidden class="status" id="review-hint">경고 판독 사진 · 정상 확인 시 이 사진을 다음 로컬 판독의 정상 예시로 저장합니다.</p>
+        <p hidden class="status" id="review-hint">경고 판독 사진</p>
+        <p class="status" id="tangle-saved" hidden>실제 엉킴으로 저장됨 · 감시는 계속됩니다.</p>
+        <details id="tangle-review" hidden><summary>실제 엉킴으로 표시</summary>
+          <p>엉킴이 보이는 사진만 학습용으로 확인해 주세요. 감시와 알림은 계속됩니다.</p>
+          <button id="tangle-confirm" type="button" data-tangle="">엉킴 확인</button><span role="status"></span></details>
         <button id="normal-review" type="button" hidden>정상으로 표시</button>
         <div id="normal-confirmation" hidden><p class="status">이 경고의 반복 알림을 종료할까요?</p>
           <button id="normal-confirm" class="primary" type="button">정상 확인</button>
           <button id="normal-cancel" type="button">취소</button></div>
         <p id="normal-status" class="status" role="status"></p>
+      </section>
+      <section id="learning-card" hidden>
+        <h2>사진과 자동 학습</h2>
+        <dl id="learning-stats">
+          <div><dt>정상</dt><dd id="learning-normal">—</dd></div>
+          <div><dt>실제 엉킴</dt><dd id="learning-tangle">—</dd></div>
+          <div><dt>일반 실패</dt><dd id="learning-general">—</dd></div>
+        </dl>
+        <p id="learning-last"></p><p id="learning-plan" class="status"></p>
       </section>
     </div>
   </div>

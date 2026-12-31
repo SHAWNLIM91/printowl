@@ -71,6 +71,37 @@ class ServerTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             make_server(Store(), "0.0.0.0", 0)
 
+    @unittest.skipUnless((Path(__file__).resolve().parents[1] / "evals/vision/tangle/ubuntu_idle.py").is_file(),
+                         "development trainer only")
+    def test_ubuntu_learning_reads_only_reviewed_evidence_while_idle(self):
+        from evals.vision.tangle import ubuntu_idle
+        store = Store()
+        self.addCleanup(store.close)
+        link = LiveLink(LanConfig(host="192.168.50.21", serial="P1SDEMO"), Secret("mock"), store)
+        link.session_started_at = datetime.now(timezone.utc).isoformat()
+        server = make_server(store, "127.0.0.1", 0, link=link)
+        self.addCleanup(server.server_close)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        self.addCleanup(server.shutdown)
+        device = server.RequestHandlerClass.app._printer_key()
+        jpeg = b"\xff\xd8loopback\xff\xd9"
+        digest = hashlib.sha256(jpeg).hexdigest()
+        store.stage_vision_example(device, "a", digest, jpeg)
+        self.assertTrue(link.handle_payload(b'{"print":{"task_id":"1","gcode_state":"FINISH"}}'))
+        with patch.object(ubuntu_idle, "PORT", server.server_address[1]), \
+                patch.object(ubuntu_idle, "available", return_value=10*ubuntu_idle.GIB), \
+                patch.object(ubuntu_idle.shutil, "disk_usage", return_value=Mock(free=8*ubuntu_idle.GIB)):
+            source = ubuntu_idle.LocalReviews()
+            self.assertEqual(source.index()["items"], [])
+            store.review_vision(device, dict(incident_id="a", job_key="test", detail={"frame_ids": [digest]}),
+                                datetime.now(timezone.utc).isoformat())
+            self.assertEqual(source.index()["items"][0]["label"], "normal")
+            self.assertEqual(source.photo(digest), jpeg)
+            self.assertTrue(link.handle_payload(b'{"print":{"task_id":"2","gcode_state":"RUNNING"}}'))
+            with self.assertRaises(ubuntu_idle.Deferred):
+                source.photo(digest)
+
     @unittest.skipUnless(sys.platform == "darwin", "Mac launcher only")
     def test_mac_launcher_reuses_a_ready_dashboard_and_reclaims_lock_after_exit(self):
         with TemporaryDirectory() as directory:
@@ -178,7 +209,13 @@ class ServerTests(unittest.TestCase):
                              "native_push", "part_maintenance", "spool_registration", "active_filament"}
                             <= set(info["capabilities"]))
             self.assertEqual(json.loads(request("/api/v1/printers"))["printers"][0]["id"], "main")
-            mac = json.loads(request("/api/v1/print"))["print"]
+            self.assertIn(b'id="learning-card"', page)
+            received = json.loads(request("/api/v1/print"))
+            summary = received["vision"]["learning"]
+            self.assertEqual(summary, dict(normal=0, loose_filament=0, general=0, normal_jobs=0,
+                                          loose_filament_jobs=0, midnight=False, tangle_saved=False,
+                                          last_trained_at=None))
+            mac = received["print"]
             iphone = json.loads(request("/api/v1/print"))["print"]
             self.assertEqual(mac, iphone)
             self.assertEqual(mac["progress_pct"], 42)

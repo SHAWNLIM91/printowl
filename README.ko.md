@@ -8,9 +8,11 @@
 
 **printowl**은 집에 있는 PC로 Bambu Lab P1S의 카메라 영상을 분석합니다. 필라멘트가 엉킨 모습이 반복해서 보이면 iPhone으로 알려 줍니다.
 
+**0.5.7** · Mac 원격 화면과 iPhone·Android에서 경고 당시 사진을 보고 정상 또는 실제 엉킴으로 표시하세요. **사진과 자동 학습**에서 분류별 장수와 마지막 학습 완료 시각을 볼 수 있습니다. [Ubuntu 자정 학습](docs/LEARNING.md)은 따로 설정하며, 학습 결과는 검토용으로 저장합니다.
+
 [Android 앱 개발판](android/README.md)에서 데모를 둘러보고 같은 서버에 연결할 수 있습니다. 잠금 화면 알림에는 기존 ntfy 또는 웹앱을 사용합니다.
 
-[0.5.6 다운로드](https://github.com/SHAWNLIM91/printowl/releases/tag/v0.5.6) · [Ubuntu 서버 설치](#ubuntu-서버-설치) · [장비 없이 체험](#장비-없이-체험) · [Windows 설치](docs/ALWAYS_ON.md) · [여러 대 연결](docs/ALWAYS_ON.md#multiple) · [기본 구성 그림 가이드 PDF · 0.3.0](docs/printowl-server-guide.pdf) · [English](README.md) · [참여하기](CONTRIBUTING.md)
+[0.5.7 다운로드](https://github.com/SHAWNLIM91/printowl/releases/tag/v0.5.7) · [Ubuntu 서버 설치](#ubuntu-서버-설치) · [장비 없이 체험](#장비-없이-체험) · [Windows 설치](docs/ALWAYS_ON.md) · [여러 대 연결](docs/ALWAYS_ON.md#multiple) · [기본 구성 그림 가이드 PDF · 0.3.0](docs/printowl-server-guide.pdf) · [English](README.md) · [참여하기](CONTRIBUTING.md)
 
 ![왼쪽은 AI로 만든 민트색 부엉이 배경 위의 실제 iPhone 엉킴 알림, 오른쪽은 노란 필라멘트가 뒤엉킨 실제 P1S 카메라 사진.](assets/portfolio/printowl-p1s-2026-12-26.svg)
 
@@ -61,18 +63,18 @@ P1S → Ubuntu 한 대 → Tailscale HTTPS 8443 → 맥북 · iPhone · Android
   app="$HOME/.local/share/printowl"
   test ! -e "$cfg" && test ! -e "$app" || { echo "Existing printowl installation"; exit 1; }
   test -f "$HOME/printer.cer" || { echo "Missing ~/printer.cer"; exit 1; }
-  base=https://github.com/SHAWNLIM91/printowl/releases/download/v0.5.6
+  base=https://github.com/SHAWNLIM91/printowl/releases/download/v0.5.7
   tmp=$(mktemp -d)
   cd "$tmp"
-  curl -fLO "$base/printowl-0.5.6-ubuntu.tar.gz"
+  curl -fLO "$base/printowl-0.5.7-ubuntu.tar.gz"
   curl -fLO "$base/SHA256SUMS"
-  grep '  printowl-0.5.6-ubuntu\.tar\.gz$' SHA256SUMS | sha256sum -c -
-  tar -xzf printowl-0.5.6-ubuntu.tar.gz
-  cd printowl-0.5.6-ubuntu
+  grep '  printowl-0.5.7-ubuntu\.tar\.gz$' SHA256SUMS | sha256sum -c -
+  tar -xzf printowl-0.5.7-ubuntu.tar.gz
+  cd printowl-0.5.7-ubuntu
   sha256sum -c SHA256SUMS
   install -d -m 700 "$cfg" "$app"
   python3 -m venv "$app/venv"
-  "$app/venv/bin/python" -m pip install --no-index --no-deps ./printowl-0.5.6-py3-none-any.whl
+  "$app/venv/bin/python" -m pip install --no-index --no-deps ./printowl-0.5.7-py3-none-any.whl
   install -m 600 "$HOME/printer.cer" "$cfg/printer.cer"
   install -m 600 packaging/linux/printowl.service "$app/printowl.service"
 )
@@ -116,7 +118,7 @@ P1S → Ubuntu 한 대 → Tailscale HTTPS 8443 → 맥북 · iPhone · Android
 )
 ```
 
-**4. 맥북과 휴대폰을 연결합니다.** 서비스가 `active`이고 로컬 응답의 `release`가 `0.5.6`이면 아래 명령으로 소유자 전용 중계를 연결하세요. 승인 안내가 나오면 확인합니다. 로컬 포트를 인터넷에 직접 공개하지 마세요.
+**4. 맥북과 휴대폰을 연결합니다.** 서비스가 `active`이고 로컬 응답의 `release`가 `0.5.7`이면 아래 명령으로 소유자 전용 중계를 연결하세요. 승인 안내가 나오면 확인합니다. 로컬 포트를 인터넷에 직접 공개하지 마세요.
 
 ```bash
 tailscale serve --bg --https=8443 http://127.0.0.1:8770
@@ -136,7 +138,7 @@ tailscale serve --bg --https=8443 http://127.0.0.1:8770
 2. [Mac 앱과 iPhone 연결](docs/ALWAYS_ON.md#clients)에서 같은 서버 주소를 저장하고 셀룰러로 검사합니다. [iPhone 앱 빌드](ios/README.md)
 3. [로컬 Vision과 ntfy](docs/ALWAYS_ON.md#alerts)를 선택해서 구성합니다. 제3자 서비스의 동작과 전송 데이터는 [원격 연결 안내](docs/REMOTE_ACCESS.md)에 정리했습니다.
 
-**사진 속 알림을 쓰려면**　Windows 주 프린터에 [보조 모델](docs/ALWAYS_ON.md#scout)을 구성하고, 알림 경로를 선택해 잠금 화면에서 수신을 확인하세요. 0.5.6 소스에는 [판독 코드](guardian/fast_vision.py)가 들어 있습니다. 모델 가중치와 OpenCV는 별도로 설치합니다.
+**사진 속 알림을 쓰려면**　Windows 주 프린터에 [보조 모델](docs/ALWAYS_ON.md#scout)을 구성하고, 알림 경로를 선택해 잠금 화면에서 수신을 확인하세요. 0.5.7 소스에는 [판독 코드](guardian/fast_vision.py)가 들어 있습니다. 모델 가중치와 OpenCV는 별도로 설치합니다.
 
 **기존 서버를 업데이트한다면**　[업데이트 안내](docs/ALWAYS_ON.md#update)에서 녹화 폴더와 보조 모델 포함 여부를 먼저 확인하세요. Mac과 iPhone은 [빌드 안내](docs/ALWAYS_ON.md#clients)를 따르세요. 개인 서명, 장비 설정과 카메라 원본 영상은 배포하지 않습니다.
 
@@ -214,7 +216,8 @@ python3 -B -m unittest discover -s tests
 
 | 버전 | 개발 기록 | 다운로드 |
 | --- | --- | --- |
-| **0.5.6** | [Ubuntu 서버, Android 개발판, 0.5.5 확인 판독 개선](CHANGELOG.md) | [0.5.6 배포 파일](https://github.com/SHAWNLIM91/printowl/releases/tag/v0.5.6) |
+| **0.5.7** | [경고 사진 분류와 자정 학습](CHANGELOG.md) | [0.5.7 배포 파일](https://github.com/SHAWNLIM91/printowl/releases/tag/v0.5.7) |
+| **0.5.6** | [Ubuntu 서버와 Android 개발판](CHANGELOG.md) | [0.5.6 배포 파일](https://github.com/SHAWNLIM91/printowl/releases/tag/v0.5.6) |
 | **0.5.4** | [독립 저장소와 공개 기여](CHANGELOG.md) | [0.5.4 릴리스](https://github.com/SHAWNLIM91/printowl/releases/tag/v0.5.4) |
 | **0.5.3** | [홈 화면 웹앱부터 실제 엉킴 알림과 실패 사례 목록까지](docs/releases/0.5.3.md) | [소스 설치](docs/ALWAYS_ON.md) · [당시 배포 파일](https://github.com/SHAWNLIM91/portfolio/releases/tag/printowl-v0.5.3) |
 | **0.3.0** | [필라멘트 잔량 자동 차감과 정비 알림, 실사진 26장 검증](docs/releases/0.3.0.md) | [0.3.0 릴리스](https://github.com/SHAWNLIM91/portfolio/releases/tag/printowl-v0.3.0) |

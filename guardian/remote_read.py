@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime, timezone
 import hashlib
 import json
 import math
@@ -217,6 +217,26 @@ def _project_filament(filament):
             "color_hex": color if isinstance(color, str) and re.fullmatch(r"[0-9a-fA-F]{6}", color) else None}
 
 
+def _project_learning(data):
+    keys = ("normal", "loose_filament", "general", "normal_jobs", "loose_filament_jobs")
+    if not isinstance(data, dict) or any(type(data.get(k)) is not int or not 0 <= data[k] <= 300 for k in keys):
+        return {}
+    if data["normal_jobs"] > data["normal"] or data["loose_filament_jobs"] > data["loose_filament"]:
+        return {}
+    summary = {k: data[k] for k in keys}
+    summary.update(midnight=data.get("midnight") is True, tangle_saved=data.get("tangle_saved") is True,
+                   last_trained_at=None)
+    stamp = data.get("last_trained_at")
+    if isinstance(stamp, str) and len(stamp) <= 40:
+        try:
+            when = datetime.fromisoformat(stamp)
+            if when.tzinfo is not None:
+                summary["last_trained_at"] = when.astimezone(timezone.utc).isoformat(timespec="seconds")
+        except (ValueError, OverflowError):
+            pass
+    return {"learning": summary}
+
+
 def _project_snapshot(envelope):
     """Keep device identity, credentials, and internal state off the remote API."""
     if not isinstance(envelope, dict) or not isinstance(envelope.get("print"), dict):
@@ -267,6 +287,7 @@ def _project_snapshot(envelope):
         "print": view,
         "vision": {
             "state": _text(vision.get("state")),
+            **_project_learning(vision.get("learning")),
             **({"recording": _text(vision["recording"], 90)} if vision.get("recording") else {}),
             "alert": alert_view,
             "observation": _text(vision.get("observation")),
@@ -381,7 +402,7 @@ def make_remote_server(*, owner, hostname, snapshot, frame, port=DEFAULT_PORT, v
     if register_maintenance is not None and update_maintenance is not None:
         capabilities += ("maintenance_edit",)
     if register_failure:
-        capabilities += ("failure_cases",)
+        capabilities += ("failure_cases", "vision_archive")
     if evidence:
         capabilities += ("vision_feedback",)
     if fleet:

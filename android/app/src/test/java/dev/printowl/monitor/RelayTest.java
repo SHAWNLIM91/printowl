@@ -101,6 +101,18 @@ public class RelayTest {
         assertEquals(8, calls);
     }
 
+    @Test public void tangleUsesReviewedIncidentOnly() throws Exception {
+        MonitorApi api = client(DEVICE);
+        next = new JSONObject().put("saved", true);
+        api.confirmTangle(INCIDENT);
+        JSONObject form = submission("vision/failure");
+        assertEquals(1, form.length());
+        assertEquals(INCIDENT, form.getString("tangle"));
+        assertThrows(IllegalArgumentException.class, () -> api.confirmTangle("outdated"));
+        next = new JSONObject().put("saved", false);
+        assertThrows(IOException.class, () -> api.confirmTangle(INCIDENT));
+    }
+
     @Test public void printerSpecificFeedbackAndRecords() throws Exception {
         MonitorApi api = client(DEVICE);
         api.view("jobs", "2026-12", 2);

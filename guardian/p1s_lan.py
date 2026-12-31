@@ -9,8 +9,8 @@ What this module does (and only this):
   ``SUBSCRIBE`` to ``device/<serial>/report`` at QoS 0,
 * keeps the session alive with ``PINGREQ`` and closes with ``DISCONNECT``.
 
-It never builds a ``PUBLISH`` packet, so it cannot send a printer command or a
-status request. TLS verification cannot be disabled. The Access Code lives in
+The default session never publishes. The owner's optional StatusSession can
+only ask the subscribed printer for its status. TLS verification cannot be disabled. The Access Code lives in
 a :class:`Secret` that hides itself from ``repr``/``str`` and is only written
 into the CONNECT packet. Field names follow the community protocol notes
 (OpenBambuAPI); P1S compatibility is a hypothesis until AT-01 passes.
@@ -40,7 +40,7 @@ TLS_NAME_PATTERN = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9.-]{0,251}[A-Za-z0-9])?
 
 # MQTT control packet types (high nibble of the first byte).
 CONNECT, CONNACK, PUBLISH, SUBSCRIBE, SUBACK, PINGREQ, PINGRESP, DISCONNECT = 1, 2, 3, 8, 9, 12, 13, 14
-OUTGOING_TYPES = frozenset({CONNECT, SUBSCRIBE, PINGREQ, DISCONNECT})  # never PUBLISH
+OUTGOING_TYPES = frozenset({CONNECT, SUBSCRIBE, PINGREQ, DISCONNECT})  # no generic PUBLISH
 
 # P1 ``gcode_state`` → normalized job state (print_guardian.JOB_STATES).
 GCODE_STATES = {
@@ -326,7 +326,7 @@ class MqttSession:
 
     ``sock`` needs ``sendall``, ``recv``, ``settimeout`` and ``close``. The
     session records the type of every packet it sends in ``sent_types`` so
-    tests can prove that no PUBLISH ever leaves the client.
+    tests can verify the subscription-only default and the opt-in status query.
     """
 
     def __init__(self, sock, *, clock, keepalive=KEEPALIVE_S, read_timeout=1.0, should_stop=None):
@@ -403,11 +403,13 @@ class MqttSession:
         if body[1] != 0:
             raise LinkError("mqtt_refused")
         self._send(subscribe_packet(1, topic))
-        _, _, body = self._expect(SUBACK)
-        if len(body) < 3 or body[:2] != b"\x00\x01":
+        _, flags, body = self._expect(SUBACK)
+        if flags or len(body) != 3 or body[:2] != b"\x00\x01":
             raise LinkError("protocol_error")
         if body[2] == 0x80:
             raise LinkError("subscribe_refused")
+        if body[2] != 0:
+            raise LinkError("protocol_error")
         self.topic = topic
 
     def poll(self):
@@ -455,6 +457,19 @@ class MqttSession:
             self.sock.close()
         except OSError:
             pass
+
+
+class StatusSession(MqttSession):
+    """Opt-in P1S status query. No caller-supplied topic or payload."""
+
+    def request_status(self):
+        match = re.fullmatch(r"device/([A-Za-z0-9]{6,32})/report", self.topic or "")
+        if not match or self.should_stop():
+            raise LinkError("protocol_error")
+        body = (_string("device/" + match[1] + "/request")
+                + b'{"pushing":{"sequence_id":"0","command":"pushall"}}')
+        # MQTT QoS 0, no retain, no DUP. _packet still rejects every arbitrary PUBLISH.
+        self._send(b"\x30" + encode_remaining_length(len(body)) + body)
 
 
 # ---------------------------------------------------------------------------
@@ -706,6 +721,10 @@ class ReportState:
         # Job boundary: a device job identifier that was known changes (or is cleared).
         boundary = any(key in incoming and self.fields.get(key) is not None and incoming[key] != self.fields[key]
                        for key in ID_FIELDS)
+        if boundary and "gcode_state" not in incoming:
+            # An ID-only delta cannot confirm that the next job is also idle.
+            self.fields.pop("gcode_state", None)
+            self.updated_at.pop("gcode_state", None)
         merged = {**self.fields, **incoming}
         raw_state = merged.get("gcode_state")
         name = merged.get("subtask_name")

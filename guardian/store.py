@@ -10,6 +10,7 @@ from __future__ import annotations
 from datetime import date, datetime, time, timezone
 import hashlib
 import json
+from pathlib import Path
 import sqlite3
 import threading
 
@@ -75,6 +76,18 @@ CREATE TABLE IF NOT EXISTS vision_examples (
     incident_id TEXT NOT NULL, frame_id TEXT NOT NULL, jpeg BLOB NOT NULL, saved_at TEXT NOT NULL,
     PRIMARY KEY (device, stage)
 );
+CREATE TABLE IF NOT EXISTS vision_cases (
+    device TEXT NOT NULL, digest TEXT NOT NULL,
+    label TEXT NOT NULL CHECK(label IN ('normal','loose_filament')),
+    job_group TEXT, incident_id TEXT NOT NULL, saved_at TEXT NOT NULL, jpeg BLOB NOT NULL,
+    PRIMARY KEY(device, digest)
+);
+CREATE INDEX IF NOT EXISTS vision_cases_by_device ON vision_cases(device, label);
+-- Preserve the previous comparison image for browsing only. Legacy examples
+-- were not collected with permission to use them for periodic training.
+INSERT OR IGNORE INTO vision_cases(device,digest,label,job_group,incident_id,saved_at,jpeg)
+    SELECT device,frame_id,'normal',NULL,incident_id,saved_at,jpeg
+    FROM vision_examples WHERE stage='normal';
 CREATE TABLE IF NOT EXISTS pause_attempts (
     device_id TEXT NOT NULL, job_id TEXT NOT NULL, incident_id TEXT NOT NULL,
     claimed_at TEXT NOT NULL, adapter TEXT NOT NULL,
@@ -604,9 +617,127 @@ class Store:
                         (device, incident_id))
         return row["stage"] if row else None
 
-    def forget_example(self, device):
-        with self._lock:
+    def forget_example(self, device, *, all_cases=False):
+        with self._lock, self._conn:
+            self._conn.execute("BEGIN IMMEDIATE")
+            if all_cases:
+                self._conn.execute("DELETE FROM vision_cases WHERE device=? AND label='normal'", (device,))
+            else:
+                self._conn.execute("DELETE FROM vision_cases WHERE device=? AND label='normal' AND digest IN "
+                                   "(SELECT frame_id FROM vision_examples WHERE device=? AND stage='normal')",
+                                   (device, device))
             self._conn.execute("DELETE FROM vision_examples WHERE device=? AND stage='normal'", (device,))
+
+    def _archive_case(self, device, event, label, at, jpeg):
+        """Called inside the review transaction with the exact pending JPEG."""
+        from guardian.failure_cases import LIMIT
+        digest = hashlib.sha256(jpeg).hexdigest()
+        job = event.get("job_key")
+        group = hashlib.sha256((device + "\0" + job).encode()).hexdigest() if job else None
+        previous = self._one("SELECT label, job_group, incident_id FROM vision_cases WHERE device=? AND digest=?",
+                             (device, digest))
+        if previous and previous["label"] != label:
+            # A normal review still closes the warning. Do not train on conflicting labels.
+            if label != "normal":
+                return False
+            group = None
+        elif previous:
+            if previous["incident_id"] == event["incident_id"]:
+                return True
+            group = previous["job_group"]
+        self._conn.execute("INSERT OR REPLACE INTO vision_cases VALUES (?, ?, ?, ?, ?, ?, ?)",
+                           (device, digest, label, group, event["incident_id"], at, jpeg))
+        self._conn.execute("DELETE FROM vision_cases WHERE device=? AND label=? AND rowid NOT IN "
+                           "(SELECT rowid FROM vision_cases WHERE device=? AND label=? ORDER BY rowid DESC LIMIT ?)",
+                           (device, label, device, label, LIMIT))
+        return True
+
+    def confirm_tangle(self, device, event):
+        """Save an explicit failure label without changing the active alert or printer."""
+        with self._lock, self._conn:
+            self._conn.execute("BEGIN IMMEDIATE")
+            jpeg = self.vision_example(device, pending=event["incident_id"])
+            frames = event["detail"].get("frame_ids")
+            if not jpeg or not frames or hashlib.sha256(jpeg).hexdigest() != frames[-1]:
+                return False
+            return self._archive_case(device, event, "loose_filament", now_iso(), jpeg)
+
+    def case_page(self, device, label, page):
+        import base64
+        if label not in ("normal", "loose_filament") or type(page) is not int or not 0 <= page < 75:
+            raise ValueError("invalid case page")
+        with self._lock:
+            counts = self._one("SELECT count(*) AS n, count(DISTINCT job_group) AS jobs FROM vision_cases "
+                               "WHERE device=? AND label=?", (device, label))
+            rows = self._rows("SELECT digest,saved_at,jpeg,job_group FROM vision_cases WHERE device=? AND label=? "
+                              "ORDER BY rowid DESC LIMIT 4 OFFSET ?", (device, label, page * 4))
+        return {"count": counts["n"], "jobs": counts["jobs"], "items": [
+            {"saved": r["saved_at"], "digest": r["digest"], "eligible": r["job_group"] is not None,
+             "photo": base64.b64encode(r["jpeg"]).decode("ascii")} for r in rows]}
+
+    def learning_summary(self, device, incident=None):
+        """Only aggregates and the last completed training time. Never read JPEGs here."""
+        if not device:
+            return None
+        with self._lock:
+            rows = self._rows("SELECT label,count(*) AS photos,count(DISTINCT job_group) AS jobs "
+                              "FROM vision_cases WHERE device=? GROUP BY label", (device,))
+            summary = dict(normal=0, loose_filament=0, normal_jobs=0, loose_filament_jobs=0,
+                           general=self.failure_count(device), tangle_saved=False, midnight=False,
+                           last_trained_at=None)
+            for row in rows:
+                summary[row["label"]] = row["photos"]
+                summary[row["label"] + "_jobs"] = row["jobs"]
+            if incident:
+                summary["tangle_saved"] = bool(self._one(
+                    "SELECT 1 FROM vision_cases WHERE device=? AND label='loose_filament' AND incident_id=?",
+                    (device, incident)))
+        key = hashlib.sha256(("reviews:" + device).encode()).hexdigest()
+        file = Path.home() / ".local/state/printowl/learning" / (key + ".json")
+        try:
+            if file.is_symlink() or not file.is_file() or file.stat().st_size > 1024:
+                return summary
+            meta = json.loads(file.read_bytes())
+            if meta["device"] == key and meta["schedule"] == "00:00":
+                stamp = meta["last_trained_at"]
+                if stamp is not None:
+                    completed = datetime.fromisoformat(stamp)
+                    if completed.tzinfo is None:
+                        return summary
+                    summary["last_trained_at"] = completed.astimezone(timezone.utc).isoformat(timespec="seconds")
+                summary["midnight"] = True
+        except (OSError, KeyError, ValueError, TypeError, OverflowError):
+            pass
+        return summary
+
+    def training_index(self, device):
+        """Only explicit, job-scoped labels. No filenames, timestamps, or serials."""
+        rows = self._rows("SELECT digest,label,job_group AS job FROM vision_cases "
+                          "WHERE device=? AND job_group IS NOT NULL ORDER BY rowid", (device,))
+        return {"device": hashlib.sha256(("reviews:" + device).encode()).hexdigest(),
+                "items": [dict(row) for row in rows]}
+
+    def training_photo(self, device, digest):
+        import base64
+        row = self._one("SELECT jpeg FROM vision_cases WHERE device=? AND digest=? AND job_group IS NOT NULL",
+                        (device, digest))
+        if row and hashlib.sha256(row["jpeg"]).hexdigest() == digest:
+            return {"photo": base64.b64encode(row["jpeg"]).decode("ascii")}
+        return None
+
+    def remove_case(self, device, label, digest):
+        with self._lock, self._conn:
+            self._conn.execute("BEGIN IMMEDIATE")
+            removed = self._conn.execute("DELETE FROM vision_cases WHERE device=? AND label=? AND digest=?",
+                                         (device, label, digest)).rowcount
+            if removed and label == "normal":
+                latest = self._conn.execute("DELETE FROM vision_examples WHERE device=? AND stage='normal' "
+                                            "AND frame_id=?", (device, digest)).rowcount
+                if latest:
+                    self._conn.execute("INSERT INTO vision_examples "
+                                       "SELECT device,'normal',incident_id,digest,jpeg,saved_at FROM vision_cases "
+                                       "WHERE device=? AND label='normal' ORDER BY rowid DESC LIMIT 1", (device,))
+            return bool(removed)
 
     def expire_pending_examples(self, cutoff):
         with self._lock:
@@ -619,11 +750,14 @@ class Store:
         with self._lock, self._conn:
             self._conn.execute("BEGIN IMMEDIATE")
             saved = False
-            if frames and self.vision_example(device, pending=incident):
+            jpeg = self.vision_example(device, pending=incident)
+            if frames and jpeg:
                 saved = self._conn.execute(
                     "UPDATE OR REPLACE vision_examples SET stage='normal', saved_at=?"
                     " WHERE device=? AND stage='pending' AND incident_id=? AND frame_id=?",
                     (at, device, incident, frames[-1])).rowcount == 1
+                if saved:
+                    self._archive_case(device, event, "normal", at, jpeg)
             self.record_event(incident, "vision_review_normal", {"decision": "normal", "example_saved": saved},
                               source="live-lan", job_key=event["job_key"], observed_at=at)
 

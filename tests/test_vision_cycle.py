@@ -1,5 +1,6 @@
 """AT-33. Synthetic P1S reports, simulated clock/transport, production scheduler and stores."""
 
+import base64
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 import hashlib
@@ -136,9 +137,57 @@ class Cycle(unittest.TestCase):
         self.addCleanup(reopened.close)
         self.assertEqual(reopened.vision_example(self.app._printer_key()), self.frame.jpeg)
         self.assertIsNone(reopened.vision_example("different-device"))
+        cases = self.app.register_failure({"page": 0, "label": "normal"})
+        self.assertEqual(cases["count"], 2)
+        self.assertEqual(cases["jobs"], 1)
+        self.assertEqual([base64.b64decode(i["photo"]) for i in cases["items"]], [self.frame.jpeg, self.photo])
+        index = self.app.register_failure({"training_index": True})
+        self.assertEqual(len({i["job"] for i in index["items"]}), 1)
+        self.assertNotIn("live-lan", json.dumps(index))
+        self.assertNotIn("P1SFAKE1", json.dumps(index))
+        digest = cases["items"][0]["digest"]
+        self.assertEqual(self.app.register_failure({"training_photo": digest})["photo"], cases["items"][0]["photo"])
+        self.assertFalse(self.app.register_failure({"remove": digest, "label": "loose_filament"})["removed"])
+        self.assertTrue(self.app.register_failure({"remove": digest, "label": "normal"})["removed"])
+        self.assertIsNone(self.app.register_failure({"training_photo": digest}))
+        self.assertEqual(reopened.vision_example(self.app._printer_key()), self.photo)
         self.assertNotIn("new-confirm", json.dumps(self.app.remote_snapshot()))
         self.app.handle_post("/vision/forget", {})
         self.assertIsNone(reopened.vision_example(self.app._printer_key()))
+
+    def test_explicit_tangle_is_scoped_to_pending_evidence_and_does_not_close_the_alert(self):
+        post = self.app.register_failure
+        def summary():
+            return self.app.remote_snapshot()["vision"]["learning"]
+        self.assertFalse(summary()["tangle_saved"])
+        self.assertEqual(post({"training_index": True})["items"], [])
+        self.analyze("now-different")
+        self.assertIsNone(post({"tangle": "vision-loose-" + "0" * 24}))
+        self.assertTrue(post({"tangle": self.id})["saved"])
+        case = post({"label": "loose_filament", "page": 0})
+        self.assertEqual(base64.b64decode(case["items"][0]["photo"]), self.photo)
+        self.assertTrue(post({"tangle": self.id})["saved"])
+        self.assertEqual(post({"label": "loose_filament", "page": 0}), case)
+        self.assertTrue(summary()["tangle_saved"])
+        self.assertEqual(summary()["loose_filament"], 1)
+        self.assertEqual(summary()["loose_filament_jobs"], 1)
+        self.assertEqual(summary()["general"], 0)
+        self.assertEqual(post({"training_index": True})["items"][0]["label"], "loose_filament")
+        self.assertFalse(self.read()["reviewed_normal"])
+        self.assertEqual(self.read()["id"], self.id)
+        self.assertTrue(self.app.mark_vision_normal(self.id))
+        self.assertIsNone(post({"tangle": self.id}))
+        self.assertEqual(post({"training_index": True})["items"], [])
+        self.assertFalse(post({"label": "normal", "page": 0})["items"][0]["eligible"])
+        self.assertEqual(post({"label": "loose_filament", "page": 0})["count"], 0)
+        self.assertFalse(summary()["tangle_saved"])
+        self.assertEqual(summary()["normal"], 1)
+        self.assertEqual(summary()["normal_jobs"], 0)
+
+    def test_changed_job_cannot_label_an_old_photo(self):
+        self.report("43", "RUNNING")
+        self.assertIsNone(self.app.register_failure({"tangle": self.id}))
+        self.assertEqual(self.app.register_failure({"training_index": True})["items"], [])
 
     @patch("guardian.ntfy_push.client.HTTPSConnection")
     def test_six_accepted_alerts_then_one_conditional_request_and_later_observation(self, https):

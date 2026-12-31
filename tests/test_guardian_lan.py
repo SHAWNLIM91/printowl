@@ -145,6 +145,23 @@ class CodecTests(unittest.TestCase):
 
 
 class SessionTests(unittest.TestCase):
+    def test_only_a_fixed_status_query_after_a_valid_subscription(self):
+        sock = FakeSocket([connack(), suback()])
+        session = p1s_lan.StatusSession(sock, clock=Ticker())
+        with self.assertRaises(LinkError):
+            session.request_status()
+        session.open("bblp", Secret(SENTINEL_CODE), TOPIC)
+        with self.assertRaises(TypeError):
+            session.request_status("pause")
+        session.request_status()
+        self.assertEqual(sock.sent_types(), [CONNECT, SUBSCRIBE, PUBLISH])
+        self.assertTrue(sock.sent.endswith(publish(b'{"pushing":{"sequence_id":"0","command":"pushall"}}',
+                        topic="device/" + SERIAL + "/request")))
+        session.topic = "device/+/report"
+        with self.assertRaises(LinkError):
+            session.request_status()
+        self.assertEqual(sock.sent_types().count(PUBLISH), 1)
+
     def open(self, chunks, clock=None):
         sock = FakeSocket([connack(), suback()] + list(chunks))
         session = MqttSession(sock, clock=clock or Ticker())
@@ -308,6 +325,53 @@ class LiveLinkTests(unittest.TestCase):
         return json.dumps([list(map(tuple, conn.execute("SELECT * FROM %s" % table).fetchall()))
                            for (table,) in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")],
                           default=str)
+
+    def test_opt_in_request_is_not_a_job_report(self):
+        link, sock = make_link(self.store, [connack(), suback(), socket.timeout(),
+                              publish(report(nozzle_temper=20)), publish(report(gcode_state="FINISH"), retain=True),
+                              publish(report(gcode_state="IDLE"), topic="device/OTHER/report")], refresh_job_state=True)
+        link.run_session()
+        self.assertEqual(sock.sent_types().count(PUBLISH), 1)
+        snap = link.snapshot()
+        self.assertIsNone(snap["values"]["raw_state"])
+        self.assertEqual(snap["status_query"]["sent"], 1)
+        self.assertEqual(snap["reports_total"], 1)
+        self.assertNotIn(SENTINEL_CODE, json.dumps(snap))
+
+    def test_delta_after_reconnect_recovers_only_on_device_status(self):
+        link, sock = make_link(self.store, [connack(), suback(), publish(report(nozzle_temper=25)),
+                                publish(report(command="push_status", gcode_state="FINISH")),
+                                publish(report(bed_temper=24))], refresh_job_state=True)
+        link.run_session()
+        self.assertEqual(sock.sent_types().count(PUBLISH), 1)
+        snap = link.snapshot()
+        self.assertEqual(snap["values"]["raw_state"]["value"], "FINISH")
+        self.assertGreater(snap["values"]["raw_state"]["updated_at"], snap["status_query"]["last_sent_at"])
+        self.assertEqual(self.store.list_attempts(), [])
+        self.assertEqual(snap["freshness"], "stale")  # socket closed
+        second = FakeSocket([connack(), suback(), publish(report(bed_temper=23))])
+        link._connector = lambda cfg: second
+        link.run_session()
+        self.assertIsNone(link.snapshot()["values"]["raw_state"])
+        self.assertNotIn(PUBLISH, second.sent_types())  # reconnect cooldown
+
+    def test_query_backoff_and_midnight_refresh(self):
+        link, _ = make_link(self.store, [], refresh_job_state=True)
+        session = mock.Mock()
+        link._now = lambda: AT
+        for tick in (0, 5, 59, 60, 70, 359, 360, 400, 1259, 1260):
+            link._monotonic = lambda: tick
+            link._refresh_if_needed(session)
+        self.assertEqual(session.request_status.call_count, 4)
+        self.assertIsNone(link.last_report_at)
+        link.report_state.apply(report(task_id="10", gcode_state="IDLE"), AT)
+        link._monotonic = lambda: 1500
+        link._now = lambda: datetime(2026,12,30,23,59,17).astimezone()
+        link._refresh_if_needed(session)
+        link._refresh_if_needed(session)
+        self.assertEqual(session.request_status.call_count, 5)
+        link.report_state.apply(report(task_id="11"), AT)
+        self.assertIsNone(link.snapshot()["values"]["raw_state"])
 
     def test_first_report_persists_status_and_progress_without_a_second_report(self):
         link, _ = make_link(self.store, [])

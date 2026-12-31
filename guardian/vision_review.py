@@ -77,8 +77,8 @@ def review_notice(alert):
         if alert.get("reference_failed"):
             return "정상 확인 완료 · 예시를 함께 읽지 못해 현재 사진만 판독합니다."
         if alert.get("example") == "normal":
-            return "반복 알림 종료 · 이 사진을 다음 판독의 정상 예시로 저장했습니다."
-        return "반복 알림 종료 · 저장된 정상 예시가 없습니다."
+            return "반복 알림 종료 · 정상 사례에 저장했습니다. 최신 한 장을 다음 판독에 참고합니다."
+        return "반복 알림 종료 · 이 경고의 사진은 저장되지 않았습니다."
     outcome = alert.get("pause_outcome")
     if outcome:
         return {

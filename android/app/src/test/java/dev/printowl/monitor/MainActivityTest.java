@@ -111,6 +111,34 @@ public class MainActivityTest {
         draw("compact", 320, 640);
     }
 
+    @Test public void learningCardAndPendingEvidenceFollowSelectedIncident() throws Exception {
+        ui.body.removeAllViews();
+        PrintScreen screen = new PrintScreen(ui, false);
+        String id = "vision-loose-1234567890abcdef12345678";
+        JSONObject learning = new JSONObject().put("normal", 14).put("loose_filament", 2).put("general", 1)
+                .put("normal_jobs", 3).put("loose_filament_jobs", 1).put("midnight", true);
+        JSONObject vision = new JSONObject().put("learning", learning)
+                .put("alert", new JSONObject().put("id", id).put("example", "pending"));
+        JSONObject data = new JSONObject().put("print", new JSONObject().put("status_fresh", true))
+                .put("vision", vision);
+        screen.update(data);
+        assertTrue(screen.canConfirmTangle(id));
+        shown("14장"); shown("2장"); shown("1장");
+        assertTrue(screen.lastTraining.getText().toString().contains("아직 없음"));
+        assertTrue(screen.trainingPlan.getText().toString().contains("00:00"));
+        learning.put("tangle_saved", true).put("last_trained_at", "2026-12-29T15:14:13+00:00");
+        screen.update(data);
+        assertFalse(screen.canConfirmTangle(id));
+        shown("실제 엉킴으로 저장됨 · 감시는 계속됩니다");
+        assertTrue(screen.lastTraining.getText().toString().contains("2026."));
+        draw("learning", 320, 640);
+        vision.remove("learning");
+        screen.update(data);
+        assertEquals(View.GONE, screen.learningBox.getVisibility());
+        screen.disconnected("offline");
+        assertFalse(screen.canConfirmTangle(id));
+    }
+
     @Test public void rejectsUnsafeAddressBeforeSave() {
         tap("서버 연결  ›");
         ((EditText) shown("address")).setText("http://example.org");

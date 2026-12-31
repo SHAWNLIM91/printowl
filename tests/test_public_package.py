@@ -64,6 +64,17 @@ class PublicPackageTests(unittest.TestCase):
             self.assertFalse(name.lower().endswith((".jpg", ".jpeg", ".avi", ".mp4", ".onnx", ".mobileprovision")))
             self.assertNotIn(Path(name).name, {"recording-path.txt", "timeline.csv"})
 
+    def test_optional_learning_includes_worker_and_timer_without_owner_files(self):
+        files = runpy.run_path(str(ROOT / "packaging/export_source.py"))["public_snapshot"]()
+        self.assertIn(b"OnCalendar=*-*-* 00:00:00", files["packaging/linux/printowl-learning.timer"])
+        self.assertIn(b"ubuntu_idle.py", files["packaging/linux/printowl-learning.service"])
+        for name in ("check", "encode", "feedback", "periodic", "prepare", "reviews", "tune", "ubuntu_idle"):
+            self.assertIn(f"evals/vision/tangle/{name}.py", files)
+        self.assertIn("docs/LEARNING.md", files)
+        self.assertNotIn("docs/M710Q_LEARNING.md", files)
+        self.assertFalse(any(p.startswith("packaging/linux/learning/") or
+                             p.endswith((".command", ".safetensors", ".apk", ".ipa")) for p in files))
+
     def test_first_install_bundle_is_clean_and_rejects_bad_runtime(self):
         build = runpy.run_path(str(ROOT / "packaging/windows/build_install.py"))["build"]
         runtime = BytesIO()

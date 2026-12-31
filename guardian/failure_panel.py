@@ -6,7 +6,11 @@ HTML = """
 <button type="button" id="failure-choose">사진 선택 후 등록</button>
 <input type="file" accept="image/png,image/jpeg,image/webp" id="failure-file" hidden>
 <p id="failure-receipt" role="status"></p></details>
-<details id="case-library"><summary role="button">실패사례 목록</summary>
+<details id="case-library"><summary role="button">정상 · 엉킴 · 실패사례 목록</summary>
+<label>사진 구분 <select id="case-filter">
+<option value="normal">정상 확인</option><option value="loose_filament">실제 엉킴 확인</option>
+<option value="">일반 실패 사례</option></select></label>
+<p>종류별로 최근 300장까지 보관합니다. 학습과 평가에는 정상과 엉킴 각각 최소 2건의 출력이 필요합니다. 일반 실패 사례는 비교할 때만 사용합니다.</p>
 <p role="status" id="case-status"></p><div id="case-photos"></div>
 <div id="case-nav" hidden><button type="button" id="case-prev">이전</button>
 <span id="case-page"></span> <button type="button" id="case-next">다음</button></div></details>"""
@@ -18,6 +22,7 @@ SCRIPT = """
  if (!current || !choose) return;
  const notice = get('failure-receipt');
  const library = get('case-library'), photos = get('case-photos'), status = get('case-status');
+ const filter = get('case-filter');
  let page = 0, generation = 0, urls = [];
  function clearPage() {
    generation++;
@@ -31,10 +36,13 @@ SCRIPT = """
    const request = generation;
    status.textContent = '불러오는 중…';
    try {
-     const result = await submitCase({page:index});
+     const kind = filter.value, title = filter.selectedOptions[0].textContent;
+     const result = await submitCase(kind ? {page:index,label:kind} : {page:index});
      if (request !== generation) return;
+     if (index && index * 4 >= result.count) return loadPage(Math.max(0, Math.ceil(result.count/4)-1));
      page = index;
-     status.textContent = result.count ? '총 ' + result.count + '장 · 최신순' : '아직 등록한 실패사례가 없습니다.';
+     status.textContent = result.count ? '총 ' + result.count + '장 · 최신순' : '저장한 사진이 없습니다.';
+     if (kind && Number.isInteger(result.jobs)) status.textContent += ' · 학습 및 평가 대상 출력 ' + result.jobs + '건';
      for (const item of result.items) {
        const image = new Image(), label = document.createElement('p');
        const bytes = Uint8Array.from(atob(item.photo), c => c.charCodeAt(0));
@@ -44,8 +52,29 @@ SCRIPT = """
        image.width = 360;
        image.style.maxWidth = '100%';
        label.textContent = new Date(item.saved).toLocaleString('ko-KR');
-       image.alt = label.textContent + ' 실패사례';
+       image.alt = label.textContent + ' ' + title;
+       if (item.eligible === false) label.textContent += ' · 학습 제외';
        photos.append(image, label);
+       if (kind && item.digest) {
+         const box = document.createElement('details'), prompt = document.createElement('summary');
+         const remove = document.createElement('button');
+         prompt.textContent = '사진 삭제';
+         remove.type = 'button';
+         remove.textContent = '이 사진을 서버에서 삭제';
+         remove.onclick = async () => {
+           if (generation !== request || remove.disabled) return;
+           remove.disabled = true;
+           try {
+             await submitCase({label:kind,remove:item.digest});
+             if (generation === request) loadPage(index);
+           } catch {
+             remove.disabled = false;
+             if (generation === request) status.textContent = '삭제 결과를 확인하려면 목록을 다시 열어 주세요.';
+           }
+         };
+         box.append(prompt,remove);
+         photos.append(box);
+       }
      }
      get('case-nav').hidden = result.count <= 4;
      get('case-prev').disabled = page === 0;
@@ -58,6 +87,23 @@ SCRIPT = """
    }
  }
  library.addEventListener('toggle', () => library.open ? loadPage(0) : clearPage());
+ filter.onchange = () => loadPage(0);
+ document.addEventListener('click', async event => {
+   const button = event.target.closest('button[data-tangle]');
+   if (!button || button.disabled || !button.dataset.tangle) return;
+   const id = button.dataset.tangle;
+   button.disabled = true;
+   try {
+     const result = await submitCase({tangle:id});
+     if (button.dataset.tangle !== id || !result.saved) return;
+     button.nextElementSibling.textContent = ' 실제 엉킴으로 저장했습니다.';
+     if (library.open && filter.value === 'loose_filament') loadPage(0);
+   } catch {
+     if (button.dataset.tangle !== id) return;
+     button.disabled = false;
+     button.nextElementSibling.textContent = ' 저장 여부를 목록에서 확인하세요.';
+   }
+ });
  get('case-prev').onclick = () => loadPage(page - 1);
  get('case-next').onclick = () => loadPage(page + 1);
  async function save(img) {
@@ -73,7 +119,7 @@ SCRIPT = """
      canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
      const photo = canvas.toDataURL('image/jpeg', .84).split(',')[1];
      const saved = await submitCase({photo});
-     if (library.open) loadPage(0);
+     if (library.open) { filter.value = ''; loadPage(0); }
      notice.textContent = (saved.added ? '등록했습니다' : '이미 등록된 사진입니다') + ' · 총 ' + saved.count + '장';
    } catch {
      notice.textContent = '등록하지 못했습니다. 사진과 프린터 연결을 확인하세요.';

@@ -89,6 +89,36 @@ class RemoteReadTests(unittest.TestCase):
         options["headers"].pop()
         self.assertEqual(self.request(path, **options)[0], 403)
 
+    def test_training_export_is_scoped_by_owner_origin_and_selected_printer(self):
+        main = Mock(return_value={"items": []})
+        other = Mock()
+        other.register_failure.return_value = {"items": [{"label": "normal"}]}
+        fleet = Mock()
+        printer = "p1s-" + "b"*16
+        fleet.get.side_effect = lambda key: other if key == printer else None
+        with patch("guardian.remote_read.ThreadingHTTPServer") as server:
+            make_remote_server(owner=OWNER, hostname=HOST, snapshot=self.snapshot, frame=self.frame,
+                               register_failure=main, fleet=fleet)
+        self.handler = server.call_args.args[1]
+        path = "/p/" + printer + "/api/v1/vision/failure"
+        for query in ({"training_index": True}, {"training_photo": FRAME},
+                      {"label": "normal", "remove": FRAME}, {"tangle": VISION_ID}):
+            payload = json.dumps(query).encode()
+            headers = ["Content-Type: application/json", f"Content-Length: {len(payload)}"]
+            options = dict(method="POST", headers=headers, body=payload)
+            self.assertEqual(self.request(path, **options)[0], 403)
+            headers.append("Origin: https://" + HOST)
+            self.assertEqual(self.request(path, owner="other@example.com", **options)[0], 403)
+            self.assertEqual(self.request(path.replace(printer, "p1s-" + "c"*16), **options)[0], 404)
+            other.register_failure.assert_not_called()
+            status, head, body = self.request(path, **options)
+            self.assertEqual(status, 200)
+            self.assertIn(b"cache-control: no-store", head)
+            self.assertEqual(json.loads(body), other.register_failure.return_value)
+            other.register_failure.assert_called_once_with(query)
+            other.register_failure.reset_mock()
+        main.assert_not_called()
+
     def test_owner_supplies_api_and_conflict(self):
         store = Store()
         self.addCleanup(store.close)

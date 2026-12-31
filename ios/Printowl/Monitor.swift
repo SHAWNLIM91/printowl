@@ -243,7 +243,19 @@ struct CameraSnapshot: Decodable {
     }
 }
 
+struct LearningSummary: Decodable {
+    let normal: Int
+    let looseFilament: Int
+    let general: Int
+    let normalJobs: Int
+    let looseFilamentJobs: Int
+    let tangleSaved: Bool
+    let midnight: Bool
+    let lastTrainedAt: String?
+}
+
 struct VisionSnapshot: Decodable {
+    let learning: LearningSummary?
     let recording: String?
     let state: String?
     let alert: VisionAlert?
@@ -296,6 +308,7 @@ enum ServerCapability: String, CaseIterable, Identifiable {
     case maintenanceEdit = "maintenance_edit"
     case activeFilament = "active_filament"
     case visionReview = "vision_review"
+    case visionArchive = "vision_archive"
     case nativePush = "native_push"
 
     var id: String { rawValue }
@@ -309,6 +322,7 @@ enum ServerCapability: String, CaseIterable, Identifiable {
         case .maintenanceEdit: return "정비 내역 등록·수정"
         case .activeFilament: return "공급 슬롯·출력 설정"
         case .visionReview: return "경고 정상 확인"
+        case .visionArchive: return "정상·엉킴 사례 보관"
         case .nativePush: return "잠금 화면 알림"
         }
     }
@@ -709,15 +723,39 @@ final class PrinterMonitor: ObservableObject {
     }
 
     struct FailurePage: Decodable {
-        struct Item: Decodable { let saved: String; let photo: Data }
+        struct Item: Decodable {
+            let saved: String
+            let photo: Data
+            let eligible: Bool?
+            let digest: String?
+        }
         let count: Int
+        let jobs: Int?
         let items: [Item]
     }
 
-    func failurePage(_ page: Int, endpoint: MonitorEndpoint) async throws -> FailurePage {
-        let response = try await post(["page": page], url: endpoint.url(path: "/api/v1/vision/failure"),
-                                      origin: endpoint.address, limit: 2_800_000)
+    func failurePage(_ page: Int, label: String? = nil, endpoint: MonitorEndpoint) async throws -> FailurePage {
+        struct Request: Encodable { let page: Int; let label: String? }
+        let response = try await post(Request(page: page, label: label),
+                                      url: endpoint.url(path: "/api/v1/vision/failure"),
+                                      origin: endpoint.address, limit: label == nil ? 2_800_000 : 45_000_000)
         return try JSONDecoder().decode(FailurePage.self, from: response)
+    }
+
+    func removeCase(_ digest: String, label: String, endpoint: MonitorEndpoint) async throws {
+        let receipt = try await post(["remove": digest, "label": label],
+                                     url: endpoint.url(path: "/api/v1/vision/failure"), origin: endpoint.address)
+        guard try JSONDecoder().decode([String: Bool].self, from: receipt)["removed"] != nil else {
+            throw MonitorError.invalidResponse
+        }
+    }
+
+    func confirmTangle(_ incident: String, endpoint: MonitorEndpoint) async throws {
+        let receipt = try await post(["tangle": incident],
+                                     url: endpoint.url(path: "/api/v1/vision/failure"), origin: endpoint.address)
+        guard try JSONDecoder().decode([String: Bool].self, from: receipt)["saved"] == true else {
+            throw MonitorError.invalidResponse
+        }
     }
 
     func saveFailure(_ photo: UIImage, endpoint: MonitorEndpoint) async throws -> String {
