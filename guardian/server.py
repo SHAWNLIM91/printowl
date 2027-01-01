@@ -318,11 +318,12 @@ class App:
         self._vision_result = None
         self.push_sends = None
         self.push_delivery = None
+        self.ntfy_history = None
         self.scout = self.recorder = None
         self.wait_for_layer = False
         self.auto_vision = AutoVision(self._vision_sample, self._record_vision_alert, analyze=self._analyze_automatically,
                                       confirm=partial(self._analyze_automatically, use_examples=False),
-                                      record_evidence=self._record_vision_alert)
+                                      record_evidence=self._record_vision_alert, defer_repeat=self._defer_repeat)
 
     def _connections(self):
         return self.printer_setup.active() if self.printer_setup else self._static_connections
@@ -434,6 +435,12 @@ class App:
                        and entry["kind"] == "vision_review_normal"), None)
         return incident, normal
 
+    def _defer_repeat(self, reviewed_id, previous, sample):
+        from guardian.review_guard import defer
+        with self._vision_review_lock:
+            incident, normal = self._latest_vision_review(self.store.list_events(job_key=sample.job_key))
+            return defer(self.store, self._printer_key(), incident, normal, reviewed_id, previous, sample)
+
     def _record_vision_alert(self, job_key, alert, sample=None):
         with self._vision_review_lock:
             incident, normal = self._latest_vision_review(self.store.list_events(job_key=job_key))
@@ -476,11 +483,22 @@ class App:
                 self.auto_vision.resume_after_review(state["job_key"], incident_id)
             return True
 
+    def _notifications(self):
+        if self.ntfy_history is None:
+            return {"configured": False, "recent": []}
+        try:
+            link = self.link
+            ids = self.store.recent_warning_ids(link.config.device_id if link else None)
+            return {"configured": True, "recent": self.ntfy_history(ids)}
+        except (OSError, ValueError, sqlite3.Error):
+            return {"configured": True, "recent": [], "unavailable": True}
+
     def remote_snapshot(self):
         state = self._lan_state(read_only=True)
         auto = state.get("auto_vision", {})
         alert = auto.get("alert")
         return {"version": 1, "print": mobile_snapshot(state), "vision": {
+            "notifications": self._notifications(),
             "learning": self.store.learning_summary(self._printer_key(), (alert or {}).get("id")),
             "state": auto.get("state", "waiting"),
             "recording": self.recorder.summary if self.recorder else None, "observation": auto.get("observation"),
@@ -1657,6 +1675,8 @@ def serve(db_path, host="127.0.0.1", port=8765, *, lan_config=None, secret=None,
                 remote_thread = Thread(target=remote.serve_forever, daemon=True, name="printowl-remote-monitor")
                 remote_thread.start()
                 push_service = ntfy_push if ntfy_push is not None else native_push
+                if ntfy_push is not None:
+                    app.ntfy_history = ntfy_push.history
                 if ntfy_push is None and native_push is not None:
                     app.push_delivery = native_push.delivered_slots
                 if push_service is not None:

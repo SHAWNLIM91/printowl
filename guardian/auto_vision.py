@@ -112,12 +112,14 @@ class AutoVision:
     """One read-only Vision worker. ``observe`` and ``record_alert`` come from the parent."""
 
     def __init__(self, observe, record_alert, *, analyze=analyze_frame, interval=10.0, window=DEFAULT_WINDOW,
-                 monotonic=None, clock=None, record_evidence=None, confirm=None):
+                 monotonic=None, clock=None, record_evidence=None, confirm=None, defer_repeat=None):
         if not interval > 0 or not window > 0:
             raise ValueError("interval and window must be positive")
         self._observe = observe
         self._record_alert = record_alert
         self._record_evidence = record_evidence
+        self._defer_repeat = defer_repeat
+        self._prior_sample = None
         self._review_generation = 0
         self._analyze = analyze
         self._confirm = confirm
@@ -189,6 +191,7 @@ class AutoVision:
 
     # ---- state helpers (caller holds _lock) ---------------------------------------
     def _reset_streak(self):
+        self._prior_sample = None
         self._streak = []
         self._finding = None
 
@@ -383,6 +386,8 @@ class AutoVision:
                 if self._finding != finding:
                     self._reset_streak()
                 self._finding = finding
+                prior_sample = self._prior_sample
+                self._prior_sample = sample
                 previous = self._streak[-1] if self._streak else None
                 if previous and previous[0] != frame_id and 0 < (received - previous[1]).total_seconds() <= self.window:
                     self._streak = [previous, (frame_id, received, received_text)]
@@ -393,6 +398,7 @@ class AutoVision:
             confirmed = len(self._streak) >= 2 and self._alert is None
             if not confirmed:
                 return True
+            reviewed_id = self._reviewed_incident
             alert = {"id": alert_id(job_key), "title": ALERT_TITLE, "detail": ALERT_DETAIL,
                      "frame_ids": [entry[0] for entry in self._streak], "received_at": self._streak[-1][2]}
 
@@ -404,6 +410,18 @@ class AutoVision:
         with self._gate:
             if self._stop.is_set() or self._closed:
                 return True
+            if finding == "loose_filament" and reviewed_id and self._defer_repeat:
+                try:
+                    deferred = self._defer_repeat(reviewed_id, prior_sample, sample)
+                except Exception:
+                    deferred = False
+                if deferred is True:
+                    with self._lock:
+                        if generation == self._review_generation:
+                            self._streak = self._streak[-1:]
+                            self._counts["deferred"] = self._counts.get("deferred", 0) + 1
+                            self._observation = "정상 확인 사진과 유사해 잠시 재확인 중입니다. 감시는 계속됩니다."
+                    return True
             try:
                 metadata = dict(alert, frame_ids=list(alert["frame_ids"]))
                 if self._record_evidence:

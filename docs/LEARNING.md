@@ -102,3 +102,9 @@ To stop the schedule and any running candidate comparison while keeping the coll
 systemctl --user disable --now printowl-learning.timer
 systemctl --user stop printowl-learning.service
 ```
+
+## Optional offline comparison in 0.5.8
+
+With the local model, public features and a validated two-class review manifest in place, run `python evals/vision/tangle/feedback.py MANIFEST build/margin-run --margin` from the project root. Use a new private output directory. This extra experiment freezes the classification head for 24 epochs. It adds a penalty for losing evidence on public positive frames. It runs separately from the midnight worker and keeps the original threshold.
+
+In a local experiment, 13 normal frames from one print were balanced against 13 public positive training jobs. The starting adapter flagged all 13 normal frames. The candidate flagged none of those **training** frames. It classified two separate personal examples correctly. We reused the evaluation sets across experiments, so these results cannot establish accuracy on new prints. No personal images, adapters or live detector changes are included.

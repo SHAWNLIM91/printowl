@@ -217,6 +217,20 @@ def _project_filament(filament):
             "color_hex": color if isinstance(color, str) and re.fullmatch(r"[0-9a-fA-F]{6}", color) else None}
 
 
+def _project_notifications(data):
+    if not isinstance(data, dict) or type(data.get("configured")) is not bool:
+        return {}
+    recent = []
+    if data["configured"] and isinstance(data.get("recent"), list):
+        for r in data["recent"][:8]:
+            if (isinstance(r, dict) and type(r.get("at")) is int and 0 < r["at"] < 4102444800
+                    and type(r.get("slot")) is int and 1 <= r["slot"] <= 6
+                    and r.get("result") in ("accepted", "withdrawn", "rejected", "unknown")):
+                recent.append({k: r[k] for k in ("at", "slot", "result")})
+    return {"notifications": {"configured": data["configured"], "recent": recent,
+                              "unavailable": data.get("unavailable") is True}}
+
+
 def _project_learning(data):
     keys = ("normal", "loose_filament", "general", "normal_jobs", "loose_filament_jobs")
     if not isinstance(data, dict) or any(type(data.get(k)) is not int or not 0 <= data[k] <= 300 for k in keys):
@@ -288,6 +302,7 @@ def _project_snapshot(envelope):
         "vision": {
             "state": _text(vision.get("state")),
             **_project_learning(vision.get("learning")),
+            **_project_notifications(vision.get("notifications")),
             **({"recording": _text(vision["recording"], 90)} if vision.get("recording") else {}),
             "alert": alert_view,
             "observation": _text(vision.get("observation")),

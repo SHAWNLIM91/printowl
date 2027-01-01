@@ -138,6 +138,10 @@ Get-ScheduledTask -TaskName PrintowlVision | Select-Object TaskName, State
 
 `PrintowlVision`이 부팅 시 Ollama를 실행합니다. 서버에서 [qwen3.5:9b-q4_K_M](https://ollama.com/library/qwen3.5:9b-q4_K_M)을 판독에 사용합니다. 출력 중 새 상태 보고와 카메라 프레임이 들어와야 자동 판독합니다. 모델 소견이 없을 때는 감시가 되는지 점검하세요.
 
+정상 확인 후 90초 동안 같은 출력 구간의 풀린 필라멘트 경고를 다시 검사합니다. 연속 두 장 모두 방금 확인한 사진과 비슷할 때만 새 경고를 보류합니다. 큰 변화가 보이거나 비교할 수 없으면 기존 판정 절차를 따릅니다. 작은 엉킴이 비슷하게 보이면 알림이 늦어질 수 있습니다. 이 기능에는 서버의 NumPy와 OpenCV가 필요합니다.
+
+ntfy가 서버 요청을 수락했더라도 휴대폰에 표시됐는지는 직접 확인하세요. Android에서는 설정의 **ntfy 구독 안내**와 **ntfy 시험 알림**을 이용하세요. 직접 알림을 함께 켜면 중복될 수 있습니다.
+
 **ntfy**　참여를 선택하면 [ntfy.sh](https://docs.ntfy.sh/publish/)에 일반 경고 문구가 전달됩니다. 사진·작업명·주소는 보내지 않습니다. 공개 토픽의 이름을 아는 사람은 구독하거나 발송할 수 있습니다. 토픽을 채팅·스크린샷·저장소에 올리지 마세요.
 
 1. 처음 설정할 때만 집 PC의 **관리자 PowerShell**에서 아래를 실행합니다. 난수 토픽을 기존 데이터 폴더에 저장합니다. 기존 설정은 유지합니다.
@@ -239,14 +243,14 @@ curl -fsS -H "Origin: $server" -H 'Content-Type: application/json' \
 
 **출력이 끝날 때까지 기다리려면** `-after-print.zip`으로 끝나는 업데이트를 사용하세요. 등록된 프린터 모두에서 서로 다른 최신 종료 또는 대기 보고 두 건을 확인한 후 교체합니다. 직접 만들 때는 아래 명령의 `build_upgrade.py` 인자에 `--after-print`를 추가하세요.
 
-**적용 전에 확인하세요.** Windows 0.5.7 업데이트 도구는 주 프린터의 로컬 녹화 폴더를 설정합니다. 녹화를 원하지 않으면 이 업데이트를 실행하지 마세요. 이미 보조 AI를 사용하거나 새로 사용하려면 아래 [모델 포함 방법](#scout)을 먼저 확인하고 처음부터 모델을 포함해 빌드하세요. 기본 업데이트는 기존 보조 모델을 새 앱 폴더로 옮기지 않습니다. 같은 버전과 같은 푸시 구성으로 다시 실행하면 설치가 생략될 수 있습니다.
+**적용 전에 확인하세요.** Windows 0.5.8 업데이트 도구는 주 프린터의 로컬 녹화 폴더를 설정합니다. 녹화를 원하지 않으면 이 업데이트를 실행하지 마세요. 이미 보조 AI를 사용하거나 새로 사용하려면 아래 [모델 포함 방법](#scout)을 먼저 확인하고 처음부터 모델을 포함해 빌드하세요. 기본 업데이트는 기존 보조 모델을 새 앱 폴더로 옮기지 않습니다. 같은 버전과 같은 푸시 구성으로 다시 실행하면 설치가 생략될 수 있습니다.
 
 출력하지 않을 때 작업을 중지한 상태에서 `%ProgramData%\printowl`을 비공개 위치에 백업하세요. 설정·키·DB와 관련 파일이 들어 있습니다. 설치된 서버의 동작 상태를 원래대로 돌린 다음, 준비된 업데이트 ZIP을 사용하세요. 직접 만들 때는 uv가 설치된 환경에서 **업데이트할 버전의 소스**로 다음 명령을 실행합니다.
 
 ```powershell
 py -3 -m pip wheel --no-deps . --wheel-dir dist
-py -3 packaging\windows\build_upgrade.py dist\printowl-0.5.7-py3-none-any.whl dist --include-push
-Get-FileHash dist\printowl-0.5.7-windows-update-push.zip -Algorithm SHA256
+py -3 packaging\windows\build_upgrade.py dist\printowl-0.5.8-py3-none-any.whl dist --include-push
+Get-FileHash dist\printowl-0.5.8-windows-update-push.zip -Algorithm SHA256
 ```
 
 생성한 `.sha256`과 대조하고 집 PC에서 ZIP 전체를 풀어 `Update-Printowl.cmd`를 실행합니다. 기본 묶음은 ntfy 구성을 지원합니다. APNs 의존성이 필요한 서버는 [iPhone 서명 설정](../ios/README.md)과 `--include-push` 옵션 및 uv를 별도로 확인하세요. 재시작 후 집 PC의 `/healthz`, 원격 화면의 서버 버전과 기존 이력, 새 카메라 수신을 확인합니다.
@@ -266,8 +270,8 @@ Windows의 Bluetooth가 켜져 있고 PC가 깨어 있어야 한다. 한 시간 
 **모델 준비**　보조 AI가 필요하면 [Obico 가중치](https://github.com/TheSpaghettiDetective/obico-server/releases/download/ml-models-2026-11-23/model-weights-5a6b1be1fa.onnx)를 받아 [원본 체크섬](https://github.com/TheSpaghettiDetective/obico-server/blob/master/ml_api/model/model-weights.onnx.sha256)을 확인하세요. 빌드 도구도 파일의 SHA-256을 검사합니다. 위에서 wheel을 만든 뒤 모델 파일 경로를 지정해 다음 명령으로 업데이트를 만드세요.
 
 ```powershell
-py -3 packaging\windows\build_upgrade.py dist\printowl-0.5.7-py3-none-any.whl dist\scout --include-push --weights .\model-weights-5a6b1be1fa.onnx
-Get-FileHash dist\scout\printowl-0.5.7-windows-update-push.zip -Algorithm SHA256
+py -3 packaging\windows\build_upgrade.py dist\printowl-0.5.8-py3-none-any.whl dist\scout --include-push --weights .\model-weights-5a6b1be1fa.onnx
+Get-FileHash dist\scout\printowl-0.5.8-windows-update-push.zip -Algorithm SHA256
 ```
 
 `dist\scout` 안의 검증값과 대조한 뒤 그 폴더의 ZIP을 사용하세요. 설치할 때 합성 화면으로 모델을 점검합니다. 집 PC의 `/healthz`에서 `scout`을 확인합니다. `off`는 꺼짐, `waiting_layer`는 첫 레이어 대기, `running`은 실행 중입니다. `error`이면 15초 뒤 다시 시도합니다.

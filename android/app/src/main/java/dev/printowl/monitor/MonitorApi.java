@@ -106,6 +106,14 @@ final class MonitorApi {
         return new JSONObject(new String(request(path, body, false), StandardCharsets.UTF_8));
     }
 
+    boolean ntfyConfigured() throws Exception {
+        return json("/api/v1/ntfy/status", null).getBoolean("configured");
+    }
+
+    boolean testNtfy() throws Exception {
+        return json("/api/v1/ntfy/test", new JSONObject()).getBoolean("accepted");
+    }
+
     JSONObject connect() throws Exception {
         JSONObject version = json("/api/v1/version", null);
         if (version.getString("version").isEmpty()) throw new IOException();

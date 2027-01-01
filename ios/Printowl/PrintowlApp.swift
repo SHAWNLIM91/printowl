@@ -365,6 +365,9 @@ private struct MonitorScreen: View {
                 if monitor.connection == .connected, let learning = monitor.response?.vision.learning {
                     learningCard(learning)
                 }
+                if monitor.connection == .connected, let history = monitor.response?.vision.notifications {
+                    notificationHistory(history)
+                }
                 if monitor.statusIsCurrent && ["PRINTING", "PAUSED"].contains(snapshot?.jobState ?? "") {
                     filamentCard
                 }
@@ -697,6 +700,26 @@ private struct MonitorScreen: View {
             }
         }
         .monitorCard()
+    }
+
+    private func notificationHistory(_ info: NotificationHistory) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Label("경고 발송 기록", systemImage: "bell.badge").font(.headline)
+            Text(info.configured ? "ntfy 설정됨 · 서비스 수락과 휴대폰 수신은 다를 수 있어요." : "ntfy가 설정되지 않았어요.")
+                .foregroundStyle(.secondary)
+            if info.unavailable {
+                Text("기록을 불러오지 못했어요.")
+            } else if info.recent.isEmpty && info.configured {
+                Text("최근 7일간 경고 발송 기록이 없어요.")
+            }
+            ForEach(Array(info.recent.prefix(8).enumerated()), id: \.offset) { _, row in
+                HStack {
+                    Text(Date(timeIntervalSince1970: Double(row.at)), format: .dateTime.month().day().hour().minute().second())
+                    Spacer()
+                    Text("\(row.slot)차 · \(row.summary)")
+                }.monospacedDigit()
+            }
+        }.font(.footnote).monitorCard()
     }
 
     private func learningCard(_ info: LearningSummary) -> some View {

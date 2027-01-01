@@ -8,11 +8,15 @@
 
 **printowl**은 집에 있는 PC로 Bambu Lab P1S의 카메라 영상을 분석합니다. 필라멘트가 엉킨 모습이 반복해서 보이면 iPhone으로 알려 줍니다.
 
-**0.5.7** · Mac 원격 화면과 iPhone·Android에서 경고 당시 사진을 보고 정상 또는 실제 엉킴으로 표시하세요. **사진과 자동 학습**에서 분류별 장수와 마지막 학습 완료 시각을 볼 수 있습니다. [Ubuntu 자정 학습](docs/LEARNING.md)은 따로 설정하며, 학습 결과는 검토용으로 저장합니다.
+**0.5.8** · Mac·iPhone·Android에서 최근 경고의 ntfy 발송 결과를 확인하세요. Android는 [잠금 화면 알림 설정](android/README.md)에서 ntfy를 구독하거나 직접 알림을 2시간 동안 켤 수 있습니다. 서비스가 발송을 수락했어도 휴대폰에 표시됐는지는 따로 확인해야 합니다.
+
+정상 확인 후 90초 동안 같은 출력 구간의 풀린 필라멘트 경고를 다시 검사합니다. 연속 두 장 모두 방금 확인한 사진과 비슷할 때만 새 경고를 보류합니다. 큰 변화가 보이거나 비교할 수 없으면 기존 판정 절차를 따릅니다. 작은 엉킴이 비슷하게 보이면 알림이 늦어질 수 있습니다. 이 기능에는 서버의 NumPy와 OpenCV가 필요합니다.
+
+Mac 원격 화면과 iPhone·Android에서 경고 당시 사진을 보고 정상 또는 실제 엉킴으로 표시하세요. **사진과 자동 학습**에서 분류별 장수와 마지막 학습 완료 시각을 볼 수 있습니다. [Ubuntu 자정 학습](docs/LEARNING.md)은 따로 설정하며, 학습 결과는 검토용으로 저장합니다.
 
 [Android 앱 개발판](android/README.md)에서 데모를 둘러보고 같은 서버에 연결할 수 있습니다. 잠금 화면 알림에는 기존 ntfy 또는 웹앱을 사용합니다.
 
-[0.5.7 다운로드](https://github.com/SHAWNLIM91/printowl/releases/tag/v0.5.7) · [Ubuntu 서버 설치](#ubuntu-서버-설치) · [장비 없이 체험](#장비-없이-체험) · [Windows 설치](docs/ALWAYS_ON.md) · [여러 대 연결](docs/ALWAYS_ON.md#multiple) · [기본 구성 그림 가이드 PDF · 0.3.0](docs/printowl-server-guide.pdf) · [English](README.md) · [참여하기](CONTRIBUTING.md)
+[0.5.8 다운로드](https://github.com/SHAWNLIM91/printowl/releases/tag/v0.5.8) · [Ubuntu 서버 설치](#ubuntu-서버-설치) · [장비 없이 체험](#장비-없이-체험) · [Windows 설치](docs/ALWAYS_ON.md) · [여러 대 연결](docs/ALWAYS_ON.md#multiple) · [기본 구성 그림 가이드 PDF · 0.3.0](docs/printowl-server-guide.pdf) · [English](README.md) · [참여하기](CONTRIBUTING.md)
 
 ![왼쪽은 AI로 만든 민트색 부엉이 배경 위의 실제 iPhone 엉킴 알림, 오른쪽은 노란 필라멘트가 뒤엉킨 실제 P1S 카메라 사진.](assets/portfolio/printowl-p1s-2026-12-26.svg)
 
@@ -63,18 +67,18 @@ P1S → Ubuntu 한 대 → Tailscale HTTPS 8443 → 맥북 · iPhone · Android
   app="$HOME/.local/share/printowl"
   test ! -e "$cfg" && test ! -e "$app" || { echo "Existing printowl installation"; exit 1; }
   test -f "$HOME/printer.cer" || { echo "Missing ~/printer.cer"; exit 1; }
-  base=https://github.com/SHAWNLIM91/printowl/releases/download/v0.5.7
+  base=https://github.com/SHAWNLIM91/printowl/releases/download/v0.5.8
   tmp=$(mktemp -d)
   cd "$tmp"
-  curl -fLO "$base/printowl-0.5.7-ubuntu.tar.gz"
+  curl -fLO "$base/printowl-0.5.8-ubuntu.tar.gz"
   curl -fLO "$base/SHA256SUMS"
-  grep '  printowl-0.5.7-ubuntu\.tar\.gz$' SHA256SUMS | sha256sum -c -
-  tar -xzf printowl-0.5.7-ubuntu.tar.gz
-  cd printowl-0.5.7-ubuntu
+  grep '  printowl-0.5.8-ubuntu\.tar\.gz$' SHA256SUMS | sha256sum -c -
+  tar -xzf printowl-0.5.8-ubuntu.tar.gz
+  cd printowl-0.5.8-ubuntu
   sha256sum -c SHA256SUMS
   install -d -m 700 "$cfg" "$app"
   python3 -m venv "$app/venv"
-  "$app/venv/bin/python" -m pip install --no-index --no-deps ./printowl-0.5.7-py3-none-any.whl
+  "$app/venv/bin/python" -m pip install --no-index --no-deps ./printowl-0.5.8-py3-none-any.whl
   install -m 600 "$HOME/printer.cer" "$cfg/printer.cer"
   install -m 600 packaging/linux/printowl.service "$app/printowl.service"
 )
@@ -118,7 +122,7 @@ P1S → Ubuntu 한 대 → Tailscale HTTPS 8443 → 맥북 · iPhone · Android
 )
 ```
 
-**4. 맥북과 휴대폰을 연결합니다.** 서비스가 `active`이고 로컬 응답의 `release`가 `0.5.7`이면 아래 명령으로 소유자 전용 중계를 연결하세요. 승인 안내가 나오면 확인합니다. 로컬 포트를 인터넷에 직접 공개하지 마세요.
+**4. 맥북과 휴대폰을 연결합니다.** 서비스가 `active`이고 로컬 응답의 `release`가 `0.5.8`이면 아래 명령으로 소유자 전용 중계를 연결하세요. 승인 안내가 나오면 확인합니다. 로컬 포트를 인터넷에 직접 공개하지 마세요.
 
 ```bash
 tailscale serve --bg --https=8443 http://127.0.0.1:8770
@@ -138,7 +142,7 @@ tailscale serve --bg --https=8443 http://127.0.0.1:8770
 2. [Mac 앱과 iPhone 연결](docs/ALWAYS_ON.md#clients)에서 같은 서버 주소를 저장하고 셀룰러로 검사합니다. [iPhone 앱 빌드](ios/README.md)
 3. [로컬 Vision과 ntfy](docs/ALWAYS_ON.md#alerts)를 선택해서 구성합니다. 제3자 서비스의 동작과 전송 데이터는 [원격 연결 안내](docs/REMOTE_ACCESS.md)에 정리했습니다.
 
-**사진 속 알림을 쓰려면**　Windows 주 프린터에 [보조 모델](docs/ALWAYS_ON.md#scout)을 구성하고, 알림 경로를 선택해 잠금 화면에서 수신을 확인하세요. 0.5.7 소스에는 [판독 코드](guardian/fast_vision.py)가 들어 있습니다. 모델 가중치와 OpenCV는 별도로 설치합니다.
+**사진 속 알림을 쓰려면**　Windows 주 프린터에 [보조 모델](docs/ALWAYS_ON.md#scout)을 구성하고, 알림 경로를 선택해 잠금 화면에서 수신을 확인하세요. 0.5.8 소스에는 [판독 코드](guardian/fast_vision.py)가 들어 있습니다. 모델 가중치와 OpenCV는 별도로 설치합니다.
 
 **기존 서버를 업데이트한다면**　[업데이트 안내](docs/ALWAYS_ON.md#update)에서 녹화 폴더와 보조 모델 포함 여부를 먼저 확인하세요. Mac과 iPhone은 [빌드 안내](docs/ALWAYS_ON.md#clients)를 따르세요. 개인 서명, 장비 설정과 카메라 원본 영상은 배포하지 않습니다.
 
@@ -216,6 +220,7 @@ python3 -B -m unittest discover -s tests
 
 | 버전 | 개발 기록 | 다운로드 |
 | --- | --- | --- |
+| **0.5.8** | [정상 확인 후 재검사와 Android 알림](CHANGELOG.md) | [0.5.8 배포 파일](https://github.com/SHAWNLIM91/printowl/releases/tag/v0.5.8) |
 | **0.5.7** | [경고 사진 분류와 자정 학습](CHANGELOG.md) | [0.5.7 배포 파일](https://github.com/SHAWNLIM91/printowl/releases/tag/v0.5.7) |
 | **0.5.6** | [Ubuntu 서버와 Android 개발판](CHANGELOG.md) | [0.5.6 배포 파일](https://github.com/SHAWNLIM91/printowl/releases/tag/v0.5.6) |
 | **0.5.4** | [독립 저장소와 공개 기여](CHANGELOG.md) | [0.5.4 릴리스](https://github.com/SHAWNLIM91/printowl/releases/tag/v0.5.4) |

@@ -254,7 +254,27 @@ struct LearningSummary: Decodable {
     let lastTrainedAt: String?
 }
 
+struct NotificationHistory: Decodable {
+    struct Attempt: Decodable {
+        let at: Int
+        let slot: Int
+        let result: String
+        var summary: String {
+            switch result {
+            case "accepted": return "서비스 수락"
+            case "withdrawn": return "발송 철회"
+            case "rejected": return "거절"
+            default: return "수락 미확인"
+            }
+        }
+    }
+    let configured: Bool
+    let unavailable: Bool
+    let recent: [Attempt]
+}
+
 struct VisionSnapshot: Decodable {
+    let notifications: NotificationHistory?
     let learning: LearningSummary?
     let recording: String?
     let state: String?

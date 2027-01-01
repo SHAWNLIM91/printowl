@@ -95,6 +95,35 @@ def continue_fit(start, public, reviewed=None, *, anchored=False):
     return model.eval()
 
 
+MARGIN_EPOCHS = 24
+
+
+def fit_margin(start, public, reviewed):
+    """Optional offline experiment. Keep the head fixed and penalize lost positive evidence."""
+    model = copy.deepcopy(start).train()
+    model.head.requires_grad_(False)
+    optimizer = torch.optim.AdamW(model.parameters(), lr=LR, weight_decay=0.01)
+    h, z, masks = public
+    rh, rz, labels, weight = reviewed
+    with torch.no_grad():
+        teacher = start(h, z)[1]
+    order = torch.Generator().manual_seed(SEED)
+    for _ in range(MARGIN_EPOCHS):
+        for ix in torch.randperm(len(masks), generator=order).split(16):
+            optimizer.zero_grad(set_to_none=True)
+            drift = model(h[ix], z[ix])[1] - teacher[ix]
+            loss = ANCHOR_WEIGHT * drift.square().mean()
+            loss += 0.3 * (F.relu(-drift).square() * masks[ix].amax(1)).mean()
+            local = model(rh, rz)[1]
+            negative = F.relu(local + 2.7).square()
+            positive = F.relu(-local).square()
+            loss += (weight * torch.where(labels > 0, positive, negative)).sum()
+            loss.backward()
+            torch.nn.utils.clip_grad_norm_(model.parameters(), 2., error_if_nonfinite=True)
+            optimizer.step()
+    return model.eval()
+
+
 @torch.no_grad()
 def evaluate(model, batch, threshold, *, show_scores=False):
     h, z, y = batch
@@ -114,7 +143,9 @@ def evaluate(model, batch, threshold, *, show_scores=False):
     return result
 
 
-def run(manifest, output):
+def run(manifest, output, *, margin=False):
+    if margin and IDLE_TRAINING:
+        raise ValueError("Use a separate offline run for the margin experiment")
     build = Path("build").resolve()
     if build not in output.resolve().parents or output.exists():
         raise ValueError("Choose a new directory under build/ for this private experiment")
@@ -143,9 +174,16 @@ def run(manifest, output):
               "models": {}}
     output.mkdir(mode=0o700, parents=True)
     models = {"baseline": baseline}
-    for name in ("replay", "reviewed", "anchored"):
+    variants = ["replay", "reviewed", "anchored"]
+    if margin:
+        variants.append("margin")
+        result["margin_epochs"] = MARGIN_EPOCHS
+    for name in variants:
         extra = None if name == "replay" else (*trained_cases, weights)
-        model = continue_fit(baseline, public, extra, anchored=name == "anchored")
+        if name == "margin":
+            model = fit_margin(baseline, public, extra)
+        else:
+            model = continue_fit(baseline, public, extra, anchored=name == "anchored")
         path = output / (name + ".safetensors")
         save_file(model.state_dict(), path, metadata={"base": MODEL, "target": TARGET,
                   "parent": meta["sha256"], "threshold": str(threshold), "use": "offline only"})
@@ -154,7 +192,7 @@ def run(manifest, output):
         for k, value in model.state_dict().items():
             torch.testing.assert_close(value, restored.state_dict()[k], rtol=0, atol=0)
         models[name] = restored.eval()
-    for name in ("reviewed", "anchored"):
+    for name in variants[1:]:
         if any(torch.equal(models[ref].lora_A.weight, models[name].lora_A.weight)
                for ref in ("replay", "baseline")):
             raise ValueError("Review supervision did not change the adapter")
@@ -183,5 +221,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("manifest", type=Path)
     parser.add_argument("output", type=Path)
+    parser.add_argument("--margin", action="store_true", help="also compare a frozen-head adapter offline")
     args = parser.parse_args()
-    run(args.manifest, args.output)
+    run(args.manifest, args.output, margin=args.margin)

@@ -100,6 +100,7 @@ class PrinterFleet:
             app = type(self.primary)(store, printer_setup=setup)
             app.printer_id = path.stem
             app.fleet = self
+            app.ntfy_history = self.primary.ntfy_history
             app.push_sends, app.push_delivery = self.primary.push_sends, self.primary.push_delivery
             return app
         except Exception:

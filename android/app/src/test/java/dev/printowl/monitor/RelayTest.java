@@ -167,4 +167,40 @@ public class RelayTest {
         assertThrows(IllegalArgumentException.class, () -> api.gallery(75));
         assertEquals(2, calls);
     }
+
+    @Test public void ntfyControlsUseFixedOwnerEndpoints() throws Exception {
+        MonitorApi api = client(DEVICE);
+        next = new JSONObject().put("configured",true);
+        assertTrue(api.ntfyConfigured());
+        assertEquals("/api/v1/ntfy/status", last.getURL().getPath());
+        next = new JSONObject().put("accepted",false);
+        assertFalse(api.testNtfy());
+        assertEquals("/api/v1/ntfy/test",last.getURL().getPath());
+        assertEquals("{}",last.bytes.toString("UTF-8"));
+        assertEquals(2,calls);
+    }
+
+    @Test public void lockScreenNeedsFreshUnreviewedLiveIncident() throws Exception {
+        long now = 1800000000L;
+        String stamp = java.time.Instant.ofEpochSecond(now).toString();
+        JSONObject camera = new JSONObject().put("fresh",true).put("received_at",stamp);
+        JSONObject alert = new JSONObject().put("id",INCIDENT).put("reminder_number",1).put("reviewed_normal",false);
+        JSONObject print = new JSONObject().put("source","live-lan").put("job_state","PRINTING")
+                .put("status_fresh",true).put("status_received_at",stamp).put("camera",camera);
+        JSONObject data = new JSONObject().put("print",print).put("vision",new JSONObject().put("alert",alert));
+        assertEquals(INCIDENT+"/1",AlertService.due(data,now));
+        assertEquals(AlertService.due(data,now),AlertService.due(data,now+12));
+        assertNull(AlertService.due(data,now+61));
+        alert.put("reminder_number",2);
+        assertEquals(INCIDENT+"/2",AlertService.due(data,now));
+        alert.put("reviewed_normal",true);
+        assertNull(AlertService.due(data,now));
+        alert.put("reviewed_normal",false);
+        camera.put("fresh",false);
+        assertNull(AlertService.due(data,now));
+        camera.put("fresh",true);
+        print.put("source","mock");
+        assertNull(AlertService.due(data,now));
+        assertNull(AlertService.due(new JSONObject(),now));
+    }
 }

@@ -289,6 +289,7 @@ public final class MainActivity extends Ui {
             }
             show(new AlertDialog.Builder(this).setTitle("프린터 선택").setItems(names, (dlg, i) -> {
                 api = new MonitorApi(client.origin, devices.optJSONObject(i).optString("id"));
+                endWatch();
                 prefs.edit().putString("printer", api.printer).apply();
                 open(LIVE);
             }).setNeutralButton("서버 설정", (d, i) -> open(SETTINGS)));
@@ -311,7 +312,7 @@ public final class MainActivity extends Ui {
             clickable(card, PANEL, 20, () -> open(item[0]));
         }
         if (api != null) button(body, "실패 사례 보기 · 등록", false, () -> open("failures"));
-        line(body, "printowl  ·  Android 0.5.7  ·  GPLv3", 13, SOFT, false, 22);
+        line(body, "printowl  ·  Android 0.5.8  ·  GPLv3", 13, SOFT, false, 22);
     }
 
     private void settings() {
@@ -343,6 +344,7 @@ public final class MainActivity extends Ui {
                 candidate.status();
                 return info;
             }, info -> {
+                endWatch();
                 api = candidate;
                 directory = info;
                 prefs.edit().putString("origin", api.origin).putString("printer", "main").apply();
@@ -359,6 +361,7 @@ public final class MainActivity extends Ui {
         else button(box, "저장한 주소 지우기", false, () -> show(new AlertDialog.Builder(this)
                 .setTitle("이 휴대폰에서 주소를 지울까요?").setMessage("프린터와 서버 기록은 그대로 유지돼요.")
                 .setNegativeButton("취소", null).setPositiveButton("지우기", (d,i) -> {
+                    endWatch();
                     prefs.edit().clear().apply();
                     api = null;
                     directory = null;
@@ -366,13 +369,70 @@ public final class MainActivity extends Ui {
                 })));
         LinearLayout notifications = card();
         line(notifications, "잠금 화면 알림", 17, WHITE, true, 0);
-        line(notifications, "앱을 벗어나면 실시간 조회가 멈춰요. 알림은 기존 ntfy 구독이나 서버 웹앱에서 설정하세요.",
-                14, SOFT, false, 7);
+        line(notifications, "장시간은 ntfy 구독을 권장해요. 직접 알림과 함께 쓰면 두 번 울릴 수 있어요.", 14, SOFT, false, 7);
+        if (api != null) {
+            MonitorApi client = api;
+            TextView status = line(notifications, "ntfy 서버 설정 확인 중…", 14, SOFT, false, 12);
+            runRead(client::ntfyConfigured, set -> status.setText(set ?
+                    "ntfy 설정됨 · 이 휴대폰의 구독은 ntfy 앱에서 확인하세요." : "서버의 ntfy 설정이 꺼져 있어요."),
+                    e -> status.setText(R.string.no_ntfy));
+            button(notifications, "ntfy 구독 안내", false, () -> show(new AlertDialog.Builder(this)
+                    .setTitle("ntfy에서 구독하기")
+                    .setMessage("개인 브라우저로 열리는 한 줄을 복사해 ntfy 앱의 + → 주제 이름에 붙여 넣으세요. 서버는 ntfy.sh입니다. 알림을 허용하고 주제 이름은 공유하지 마세요.")
+                    .setNegativeButton("취소", null).setPositiveButton("주제 열기", (d,i) -> {
+                        try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(client.origin + "/setup/ntfy"))); }
+                        catch (ActivityNotFoundException e) { message("웹 브라우저를 찾을 수 없어요."); }
+                    })));
+            button(notifications, "ntfy 시험 알림", false, () -> show(new AlertDialog.Builder(this)
+                    .setTitle("시험 알림을 보낼까요?").setMessage("이 주제를 구독한 모든 기기로 한 번 발송합니다.")
+                    .setNegativeButton("취소", null).setPositiveButton("발송", (d,i) -> runRead(client::testNtfy,
+                        ok -> status.setText(ok ? "서비스 수락 · ntfy에서 실제 수신을 확인하세요." : "서비스 수락 미확인"),
+                        e -> status.setText("시험 결과를 확인할 수 없어요.")))));
+            line(notifications, "직접 알림은 2시간 동안 약 12초마다 상태만 조회해요. 연결과 배터리 절전 설정에 따라 늦어질 수 있어요.",
+                    13, SOFT, false, 14);
+            button(notifications, AlertService.running ? "직접 알림 종료" : "직접 알림 시작 · 2시간", true, () -> {
+                if (AlertService.running) {
+                    endWatch();
+                    main.postDelayed(() -> { if (active && screen.equals(SETTINGS)) open(SETTINGS); }, 500);
+                } else startWatch();
+            });
+        }
         if (api != null) button(notifications, "브라우저에서 서버 웹앱 열기", false, () -> {
             try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(api.origin + "/app/"))); }
             catch (ActivityNotFoundException e) { message("웹 브라우저를 찾을 수 없어요."); }
         });
         line(body, "프린터 제어 기능은 없어요. 서버 주소와 선택한 프린터만 휴대폰에 저장합니다.", 13, SOFT, false, 16);
+    }
+
+    private void endWatch() {
+        if (AlertService.running) stopService(new Intent(this, AlertService.class));
+    }
+
+    private void startWatch() {
+        if (!active || api == null || !screen.equals(SETTINGS)) return;
+        android.app.NotificationManager m = getSystemService(android.app.NotificationManager.class);
+        AlertService.channels(m);
+        if (android.os.Build.VERSION.SDK_INT >= 33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)
+                != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS}, 58);
+            return;
+        }
+        if (!AlertService.enabled(m)) { message("휴대폰 설정에서 printowl 출력 경고를 허용하세요."); return; }
+        try {
+            startForegroundService(new Intent(this, AlertService.class).setAction("start"));
+            main.postDelayed(() -> {
+                if (!active || !screen.equals(SETTINGS)) return;
+                open(SETTINGS);
+                if (!AlertService.running) message("직접 알림을 시작할 수 없어요. ntfy 구독을 확인하세요.");
+            }, 650);
+        } catch (RuntimeException error) { message("직접 알림을 시작할 수 없어요."); }
+    }
+
+    @Override public void onRequestPermissionsResult(int request, String[] names, int[] results) {
+        super.onRequestPermissionsResult(request, names, results);
+        if (request == 58 && results.length == 1 && results[0] == android.content.pm.PackageManager.PERMISSION_GRANTED)
+            startWatch();
+        else if (request == 58) message("알림 권한을 허용하면 직접 알림을 켤 수 있어요.");
     }
 
     private void records(String section) {

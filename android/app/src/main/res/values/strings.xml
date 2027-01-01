@@ -5,4 +5,8 @@
     <string name="layers">레이어\u2002%1$s / %2$s</string>
     <string name="picture_time">수신\u2002%1$s</string>
     <color name="launcher_background">#20413c</color>
+    <string name="no_ntfy">ntfy 설정을 확인할 수 없어요.</string>
+    <string name="photo_count">%1$d장</string>
+    <string name="last_training">마지막 학습  %1$s</string>
+    <string name="training_plan">%1$s일반 실패 사진은 비교에만 사용합니다.</string>
 </resources>

@@ -68,6 +68,19 @@ class NtfyPush:
                               "AND slot BETWEEN 1 AND 6 ORDER BY slot", (incident, self._topic_digest))
             return tuple(row[0] for row in rows)
 
+    def history(self, incidents):
+        ids = tuple(i for i in incidents if isinstance(i, str) and _INCIDENT.fullmatch(i))[:32]
+        if not ids:
+            return []
+        marks = ",".join("?" for _ in ids)
+        with closing(sqlite3.connect(self._attempts_path, timeout=.25)) as db:
+            rows = db.execute("SELECT at,slot,outcome FROM attempts JOIN attempt_topics USING(incident,slot) "
+                              "WHERE topic_digest=? AND incident IN (" + marks + ") AND slot BETWEEN 1 AND 6 "
+                              "AND at>=? ORDER BY at DESC LIMIT 8",
+                              (self._topic_digest, *ids, int(self._clock()) - 7*86400))
+            return [dict(at=at, slot=slot, result=outcome if outcome in
+                         ("accepted", "rejected", "withdrawn") else "unknown") for at, slot, outcome in rows]
+
     def _claim(self, incident, slot):
         now = int(self._clock())
         with closing(sqlite3.connect(self._attempts_path, timeout=5)) as db, db:

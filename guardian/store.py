@@ -675,6 +675,14 @@ class Store:
             {"saved": r["saved_at"], "digest": r["digest"], "eligible": r["job_group"] is not None,
              "photo": base64.b64encode(r["jpeg"]).decode("ascii")} for r in rows]}
 
+    def recent_warning_ids(self, device):
+        if not device:
+            return ()
+        return tuple(row["incident_id"] for row in self._rows(
+            "SELECT e.incident_id FROM incident_events e JOIN jobs j ON j.job_key=e.job_key "
+            "WHERE e.source='live-lan' AND j.device_id=? AND e.kind='vision_live_alert' "
+            "ORDER BY e.id DESC LIMIT 32", (device,)))
+
     def learning_summary(self, device, incident=None):
         """Only aggregates and the last completed training time. Never read JPEGs here."""
         if not device:

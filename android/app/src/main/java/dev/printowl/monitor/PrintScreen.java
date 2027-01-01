@@ -26,7 +26,7 @@ final class PrintScreen {
     final TextView cameraState, placeholder, visionState, observation, notice, recording;
     final ImageView camera;
     final View progress;
-    final LinearLayout alertBox, learningBox;
+    final LinearLayout alertBox, learningBox, historyBox;
     final TextView normalCount, tangleCount, generalCount, lastTraining, trainingPlan;
     private String pendingIncident = "";
     private Bitmap frame;
@@ -98,6 +98,8 @@ final class PrintScreen {
         observation = ui.line(vision, "", 14, WHITE, false, 9);
         recording = ui.line(vision, "", 13, SOFT, false, 5);
         ui.line(vision, "엉킴이나 들뜸은 카메라로도 확인하세요.", 13, SOFT, false, 6);
+        historyBox = ui.card();
+        historyBox.setVisibility(View.GONE);
         learningBox = ui.card();
         ui.line(learningBox, "사진과 자동 학습", 17, WHITE, true, 0);
         LinearLayout counts = ui.row(learningBox, 12);
@@ -204,7 +206,31 @@ final class PrintScreen {
         notice.setVisibility(View.GONE);
         JSONObject learning = vision.optJSONObject("learning");
         showLearning(learning);
+        showHistory(vision.optJSONObject("notifications"));
         showAlert(vision.optJSONObject("alert"), learning);
+    }
+
+    private void showHistory(JSONObject info) {
+        historyBox.setVisibility(info == null ? View.GONE : View.VISIBLE);
+        historyBox.removeAllViews();
+        if (info == null) return;
+        ui.line(historyBox, "경고 발송 기록", 17, WHITE, true, 0);
+        boolean set = info.optBoolean("configured");
+        ui.line(historyBox, set ? "ntfy 설정됨 · 수락은 휴대폰 수신과 다를 수 있어요." : "ntfy가 설정되지 않았어요.", 13, SOFT, false, 6);
+        org.json.JSONArray recent = info.optJSONArray("recent");
+        if (!set || recent == null) return;
+        if (info.optBoolean("unavailable") || recent.length() == 0)
+            ui.line(historyBox, info.optBoolean("unavailable") ? "기록 확인 불가" : "최근 7일간 발송 기록이 없어요.", 14, WHITE, false, 8);
+        for (int j=0; j<Math.min(recent.length(), 8); j++) {
+            JSONObject r = recent.optJSONObject(j);
+            if (r == null || r.optLong("at") <= 0 || r.optLong("at") >= 4102444800L) continue;
+            String outcome = r.optString("result");
+            String label = outcome.equals("accepted") ? "서비스 수락" : outcome.equals("rejected") ? "거절" :
+                    outcome.equals("withdrawn") ? "발송 철회" : "수락 미확인";
+            String stamp = java.time.Instant.ofEpochSecond(r.optLong("at")).atZone(ZoneId.systemDefault())
+                    .format(DateTimeFormatter.ofPattern("M/d HH:mm:ss"));
+            ui.line(historyBox, stamp + "  ·  " + r.optInt("slot") + "차  ·  " + label, 14, WHITE, false, 8);
+        }
     }
 
     private void showLearning(JSONObject data) {
@@ -213,9 +239,9 @@ final class PrintScreen {
         for (String key : new String[]{"normal", "loose_filament", "general", "normal_jobs", "loose_filament_jobs"}) {
             if (data.optInt(key, -1) < 0 || data.optInt(key) > 300) return;
         }
-        normalCount.setText(data.optInt("normal") + "장");
-        tangleCount.setText(data.optInt("loose_filament") + "장");
-        generalCount.setText(data.optInt("general") + "장");
+        normalCount.setText(ui.getString(R.string.photo_count, data.optInt("normal")));
+        tangleCount.setText(ui.getString(R.string.photo_count, data.optInt("loose_filament")));
+        generalCount.setText(ui.getString(R.string.photo_count, data.optInt("general")));
         boolean midnight = data.optBoolean("midnight");
         String when = midnight ? "아직 없음" : "확인 불가";
         if (!data.isNull("last_trained_at")) {
@@ -224,13 +250,13 @@ final class PrintScreen {
                         .format(DateTimeFormatter.ofPattern("yyyy.MM.dd HH:mm", Locale.ROOT));
             } catch (DateTimeParseException invalid) { when = "시각 미확인"; }
         }
-        lastTraining.setText("마지막 학습  " + when);
+        lastTraining.setText(ui.getString(R.string.last_training, when));
         int normal = data.optInt("normal_jobs"), tangle = data.optInt("loose_filament_jobs");
         String plan = midnight ? "새 자료가 있으면 매일 00:00에 학습합니다.\n" : "";
         if (midnight && (normal < 2 || tangle < 2)) {
             plan += "서로 다른 출력이 각각 2건 필요해요. 정상 " + normal + "건 · 엉킴 " + tangle + "건\n";
         }
-        trainingPlan.setText(plan + "일반 실패 사진은 비교에만 사용합니다.");
+        trainingPlan.setText(ui.getString(R.string.training_plan, plan));
         learningBox.setVisibility(View.VISIBLE);
     }
 
@@ -284,6 +310,7 @@ final class PrintScreen {
 
     void disconnected(String reason) {
         pendingIncident = "";
+        historyBox.setVisibility(View.GONE);
         learningBox.setVisibility(View.GONE);
         clearFrame("새 사진 대기 중");
         state.setText("연결 확인");

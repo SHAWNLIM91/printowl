@@ -332,6 +332,28 @@ async function showEvidence(incident) {
   }
 }
 
+function renderNotifications(info) {
+  const box = byID('notification-card');
+  box.hidden = !info;
+  if (!info) return;
+  byID('notification-routing').textContent = info.configured ?
+    'ntfy 연결 설정됨 · 서비스 수락과 휴대폰 수신은 다를 수 있어요.' : 'ntfy가 설정되지 않았어요.';
+  const results = {accepted:'서비스 수락', rejected:'거절', withdrawn:'발송 철회', unknown:'수락 미확인'};
+  const list = byID('notification-history');
+  list.replaceChildren();
+  if (info.unavailable || !info.recent.length) {
+    list.textContent = info.unavailable ? '기록을 읽지 못했어요.' : '최근 7일간 경고 발송 기록이 없어요.';
+    return;
+  }
+  for (const row of info.recent) {
+    const item = document.createElement('p');
+    const when = new Date(row.at*1000).toLocaleString('ko-KR',
+      {month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false});
+    item.textContent = when + ' · ' + row.slot + '차 · ' + results[row.result];
+    list.appendChild(item);
+  }
+}
+
 function renderLearning(summary) {
   byID('learning-card').hidden = !summary;
   if (!summary) return;
@@ -437,6 +459,7 @@ async function poll() {
     renderStatus(data.print);
     renderVision(data.vision);
     renderLearning(data.vision.learning);
+    renderNotifications(data.vision.notifications);
     if (section === 'print') {
       try {
         await renderCamera(data.print.camera);
@@ -458,6 +481,7 @@ async function poll() {
     byID('print-details').replaceChildren();
     byID('camera-status').textContent = '카메라 연결 끊김';
     renderLearning(null);
+    renderNotifications(null);
     byID('tangle-saved').hidden = true;
     byID('vision-title').textContent = '자동 비전 감시';
     byID('vision').classList.remove('alert');
@@ -798,6 +822,11 @@ _PAGE = f"""<!doctype html>
           <div><dt>일반 실패</dt><dd id="learning-general">—</dd></div>
         </dl>
         <p id="learning-last"></p><p id="learning-plan" class="status"></p>
+      </section>
+      <section class="card" id="notification-card" hidden>
+        <h2>경고 발송 기록</h2>
+        <p class="status" id="notification-routing"></p>
+        <div id="notification-history"></div>
       </section>
     </div>
   </div>
