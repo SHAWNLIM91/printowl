@@ -79,7 +79,7 @@ def validate(index):
     return index
 
 
-def plan(items, previous):
+def plan(items, previous, *, public_replay=False):
     """Keep the complete job on its original side, including later reviews and reappearances."""
     groups = defaultdict(set)
     for item in items:
@@ -98,7 +98,8 @@ def plan(items, previous):
         counts[assigned[job]] += 1
         for label in groups[job]:
             counts[assigned[job], label] += 1
-    if not all(counts[split, label] for split in SPLITS for label in LABELS):
+    required = ("normal",) if public_replay else LABELS
+    if not all(counts[split, label] for split in SPLITS for label in required):
         return None
     return assigned
 
@@ -121,7 +122,7 @@ def complete(target, manifest_hash):
         return False
 
 
-def run_once(source, root=PRIVATE, fit=train, *, preview=False):
+def run_once(source, root=PRIVATE, fit=train, *, preview=False, public_replay=False):
     import fcntl
     root.mkdir(mode=0o700, parents=True, exist_ok=True)
     with (root / "run.lock").open("a") as lock:
@@ -145,7 +146,7 @@ def run_once(source, root=PRIVATE, fit=train, *, preview=False):
         if (version == last.get("version") or ("reviews" in last and set(signatures) <= set(last["reviews"]))):
             if complete(folder / last["run"], last.get("manifest")):
                 return "unchanged"
-        jobs = plan(items, last["jobs"])
+        jobs = plan(items, last["jobs"], public_replay=public_replay)
         if jobs is None:
             return "waiting"
         if preview:

@@ -735,10 +735,8 @@ private struct MonitorScreen: View {
             Text("마지막 학습  " + (displayTime(info.lastTrainedAt) ?? (info.midnight ? "아직 없음" : "확인 불가")))
                 .font(.subheadline.monospacedDigit())
             if info.midnight {
-                Text("새 자료가 있으면 매일 00:00에 학습합니다.")
-                if info.normalJobs < 2 || info.looseFilamentJobs < 2 {
-                    Text("서로 다른 출력이 각각 2건 필요해요. 정상 \(info.normalJobs)건 · 엉킴 \(info.looseFilamentJobs)건")
-                }
+                Text("매일 00:00에 새 자료 확인 · 정상 \(info.normalJobs)건 · 엉킴 \(info.looseFilamentJobs)건")
+                Text(info.planMessage ?? "학습 조건은 서버 설정을 확인하세요.")
             }
             Text("일반 실패 사진은 비교에만 사용합니다.")
         }

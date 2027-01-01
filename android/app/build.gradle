@@ -9,8 +9,8 @@ android {
         applicationId 'dev.printowl.monitor'
         minSdk 26
         targetSdk 36
-        versionCode 3
-        versionName '0.5.8'
+        versionCode 4
+        versionName '0.5.9'
     }
     testOptions {
         unitTests.includeAndroidResources = true

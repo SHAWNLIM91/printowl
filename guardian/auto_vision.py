@@ -414,13 +414,15 @@ class AutoVision:
                 try:
                     deferred = self._defer_repeat(reviewed_id, prior_sample, sample)
                 except Exception:
-                    deferred = False
+                    deferred = "unavailable"
+                if isinstance(deferred, str):
+                    alert["repeat_reason"] = deferred
                 if deferred is True:
                     with self._lock:
                         if generation == self._review_generation:
                             self._streak = self._streak[-1:]
                             self._counts["deferred"] = self._counts.get("deferred", 0) + 1
-                            self._observation = "정상 확인 사진과 유사해 잠시 재확인 중입니다. 감시는 계속됩니다."
+                            self._observation = "이 출력에서 정상으로 확인한 사진과 비슷해요. 변화가 있는지 계속 확인합니다."
                     return True
             try:
                 metadata = dict(alert, frame_ids=list(alert["frame_ids"]))

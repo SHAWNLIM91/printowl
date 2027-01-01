@@ -252,6 +252,7 @@ struct LearningSummary: Decodable {
     let tangleSaved: Bool
     let midnight: Bool
     let lastTrainedAt: String?
+    let planMessage: String?
 }
 
 struct NotificationHistory: Decodable {

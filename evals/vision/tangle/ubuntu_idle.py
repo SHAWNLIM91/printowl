@@ -112,7 +112,7 @@ def supervised(manifest, target):
     env = dict(os.environ, PRINTOWL_IDLE_TRAINING="1", OMP_NUM_THREADS="1", OPENBLAS_NUM_THREADS="1",
                MKL_NUM_THREADS="1", HF_HUB_OFFLINE="1", HF_HUB_DISABLE_TELEMETRY="1")
     child = subprocess.Popen([sys.executable, "-B", str(Path(__file__).with_name("feedback.py")),
-                              str(manifest), str(target)], cwd=BASE, env=env, stdin=subprocess.DEVNULL)
+                              str(manifest), str(target), "--public-replay"], cwd=BASE, env=env, stdin=subprocess.DEVNULL)
     try:
         while True:
             try:
@@ -161,7 +161,7 @@ def fixture_test():
     return "smoke_passed"
 
 
-def publish_summary(device, root=periodic.PRIVATE, directory=None):
+def publish_summary(device, root=periodic.PRIVATE, directory=None, *, result=None):
     """Publish only the timestamp of a verified run for the same printer. Never publish temporary trials."""
     if not periodic.valid_hash(device):
         raise ValueError("invalid device")
@@ -184,20 +184,43 @@ def publish_summary(device, root=periodic.PRIVATE, directory=None):
             raise ValueError("missing time zone")
         stamp = when.astimezone(timezone.utc).isoformat(timespec="seconds")
     with tempfile.NamedTemporaryFile("w", dir=directory, delete=False) as temp:
-        json.dump(dict(device=device, last_trained_at=stamp, schedule="00:00"), temp)
+        json.dump(dict(device=device, last_trained_at=stamp, schedule="00:00", public_replay=True,
+                       result=result, checked_at=datetime.now(timezone.utc).isoformat(timespec="seconds")), temp)
     os.replace(temp.name, target)
+
+
+def report_problem(source, root, reason):
+    device = getattr(source, "device", None)
+    if device is None:
+        # A busy collector is checked before reading its index. Only a single
+        # previously enrolled local collector can be identified in that case.
+        directory = Path.home()/".local/state/printowl/learning"
+        existing = [p for p in directory.glob("*.json") if periodic.valid_hash(p.stem) and not p.is_symlink()]
+        if len(existing) != 1:
+            return
+        device = existing[0].stem
+    publish_summary(device, root, result=reason)
 
 
 def run(root=periodic.PRIVATE, *, publish=False):
     source = LocalReviews()
-    state = periodic.run_once(source, root, preview=True)
-    if state == "ready":
-        resources(start=True)
+    try:
+        state = periodic.run_once(source, root, preview=True, public_replay=True)
+        if state == "ready":
+            resources(start=True)
+            if publish:
+                check_idle(before_training=True)
+            state = periodic.run_once(source, root, fit=supervised, public_replay=True)
+    except Deferred as exc:
         if publish:
-            check_idle(before_training=True)
-        state = periodic.run_once(source, root, fit=supervised)
-    if publish and state in ("trained", "unchanged", "waiting"):
-        publish_summary(source.device, root)
+            report_problem(source, root, str(exc))
+        raise
+    except Exception:
+        if publish:
+            report_problem(source, root, "failed")
+        raise
+    if publish and hasattr(source, "device"):
+        publish_summary(source.device, root, result=state)
     return state
 
 

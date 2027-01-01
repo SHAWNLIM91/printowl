@@ -436,10 +436,10 @@ class App:
         return incident, normal
 
     def _defer_repeat(self, reviewed_id, previous, sample):
-        from guardian.review_guard import defer
+        from guardian.review_guard import decision
         with self._vision_review_lock:
             incident, normal = self._latest_vision_review(self.store.list_events(job_key=sample.job_key))
-            return defer(self.store, self._printer_key(), incident, normal, reviewed_id, previous, sample)
+            return decision(self.store, self._printer_key(), incident, normal, reviewed_id, previous, sample)
 
     def _record_vision_alert(self, job_key, alert, sample=None):
         with self._vision_review_lock:
@@ -453,6 +453,11 @@ class App:
                 if timestamp(alert["received_at"]) <= reviewed_at:
                     return False
                 alert["id"] = alert_id(f'{job_key}:{incident["incident_id"]}')
+                from guardian.review_guard import REASONS
+                reason = alert.pop("repeat_reason", "evidence")
+                if alert.get("finding", "loose_filament") != incident["detail"].get("finding", "loose_filament"):
+                    reason = "other"
+                alert["detail"] = REASONS.get(reason, REASONS["evidence"]) + " " + alert.get("detail", "")
             device = self._printer_key()
             if sample:
                 active = self.link.active_print() if self.link else None

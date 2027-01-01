@@ -84,7 +84,11 @@ For a first installation, run these commands under the collector's user account.
 )
 ```
 
-A run needs at least two distinct jobs per label, with separate training and evaluation jobs, and fresh idle or finished status. Start requires 4 GiB each of available memory and disk space. The service limits memory to 3 GiB. Printing, a lost connection or insufficient resources interrupts training. A temperature update alone cannot establish job state. The standard collector waits for printer reports. The optional fixed full-status request is disabled in a standard installation.
+From 0.5.9, the Ubuntu worker needs two or more reviewed normal print jobs, with separate jobs for training and evaluation. When either split lacks a confirmed tangle, the worker adds up to 13 distinct positive groups from the cached public training split to the training batch. It excludes all evaluation groups. Public validation and test results remain separate. A personal holdout with no tangles cannot estimate tangle recall. Check `private_holdout_has_tangles` and `public_positive_replay` in each private report.
+
+Update the worker files alongside the server while the worker is inactive. Keep the same private data directory. The standalone periodic command keeps its two-class requirement. The server reports the most recent check or the missing normal prints under **사진과 자동 학습**. Reviewed frames stay on the collector.
+
+The printer must report a fresh idle or finished state. Start requires 4 GiB each of available memory and disk space. The service limits memory to 3 GiB. Printing, a lost connection or insufficient resources interrupts training. A temperature update alone cannot establish job state. The standard collector waits for printer reports. The optional fixed full-status request is disabled in a standard installation.
 
 ## 4. Inspect results or turn off training
 

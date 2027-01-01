@@ -155,6 +155,47 @@ class Periodic(unittest.TestCase):
         with redirect_stdout(StringIO()):
             return periodic.run_once(self.source, self.root, self.fit, **kwargs)
 
+    def test_normal_only_public_fallback_never_splits_a_print(self):
+        self.add("first")
+        self.add("first")
+        self.assertEqual(self.check(public_replay=True, preview=True), "waiting")
+        self.add("second")
+        self.assertEqual(self.check(preview=True), "waiting")
+        self.assertEqual(self.check(public_replay=True, preview=True), "ready")
+        index = self.source.index()["items"]
+        assignment = periodic.plan(index, {}, public_replay=True)
+        self.assertEqual(set(assignment.values()), {"train","holdout"})
+        self.assertEqual(len(assignment), 2)
+        self.assertEqual(periodic.plan(index, assignment, public_replay=True), assignment)
+        self.source.photo.assert_not_called()
+
+    def test_public_replay_filters_held_out_and_repeated_groups(self):
+        from evals.vision.tangle.reviews import positive_replay
+        def row(k, split="train"):
+            return dict(group=k, label="spaghetti", training_eligible=True, split=split)
+        rows = [row("a"),row("a"),row("b"),row("b","test"),row("c","validation"),
+                dict(row("d"),training_eligible=False),dict(row("e"),label="normal")]
+        self.assertEqual(positive_replay(rows), [row("a")])
+        with self.assertRaises(ValueError):
+            positive_replay(rows[2:])
+
+    def test_learning_plan_messages_are_fixed_and_private(self):
+        from evals.vision.tangle import ubuntu_idle
+        from guardian.remote_read import _project_learning
+        self.add("first")
+        key = self.source.index()["device"]
+        with patch.object(Path, "home", return_value=self.root):
+            ubuntu_idle.publish_summary(key, self.root)
+            self.assertEqual(self.store.learning_summary("printer")["plan"], "need_normal")
+            self.add("second")
+            current = self.store.learning_summary("printer")
+            self.assertEqual(current["plan"], "public_replay")
+            public = _project_learning(dict(current, plan_message="secret"))
+            self.assertNotIn("secret", str(public))
+            self.assertIn("공개", public["learning"]["plan_message"])
+            ubuntu_idle.publish_summary(key, self.root, result="not_idle")
+            self.assertEqual(self.store.learning_summary("printer")["plan"], "not_idle")
+
     def test_wait_without_fetching_for_repeated_same_job(self):
         for _ in range(5):
             self.add("job-1")

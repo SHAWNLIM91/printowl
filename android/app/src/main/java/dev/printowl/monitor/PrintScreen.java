@@ -252,10 +252,8 @@ final class PrintScreen {
         }
         lastTraining.setText(ui.getString(R.string.last_training, when));
         int normal = data.optInt("normal_jobs"), tangle = data.optInt("loose_filament_jobs");
-        String plan = midnight ? "새 자료가 있으면 매일 00:00에 학습합니다.\n" : "";
-        if (midnight && (normal < 2 || tangle < 2)) {
-            plan += "서로 다른 출력이 각각 2건 필요해요. 정상 " + normal + "건 · 엉킴 " + tangle + "건\n";
-        }
+        String plan = midnight ? "매일 00:00에 새 자료 확인 · 정상 " + normal + "건 · 엉킴 " + tangle + "건\n"
+                + value(data, "plan_message", "학습 조건은 서버 설정을 확인하세요.") + "\n" : "";
         trainingPlan.setText(ui.getString(R.string.training_plan, plan));
         learningBox.setVisibility(View.VISIBLE);
     }

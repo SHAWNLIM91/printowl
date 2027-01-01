@@ -16,7 +16,7 @@ from torch.nn import functional as F
 from check import verify
 from encode import HERE, dataset, encoder, extract_pixels, pixels, feature_buffer
 from prepare import prepare
-from reviews import LABELS, load_reviews, training_weights
+from reviews import LABELS, FileReview, load_reviews, positive_replay, training_weights
 from tune import Detector, MODEL, TARGET, SEED, confusion, samples
 
 
@@ -143,7 +143,7 @@ def evaluate(model, batch, threshold, *, show_scores=False):
     return result
 
 
-def run(manifest, output, *, margin=False):
+def run(manifest, output, *, margin=False, public_replay=False):
     if margin and IDLE_TRAINING:
         raise ValueError("Use a separate offline run for the margin experiment")
     build = Path("build").resolve()
@@ -151,8 +151,17 @@ def run(manifest, output, *, margin=False):
         raise ValueError("Choose a new directory under build/ for this private experiment")
     prepare(download=False)
     rows = dataset()
-    reviews = load_reviews(manifest, rows, lazy=IDLE_TRAINING)
+    reviews = load_reviews(manifest, rows, lazy=IDLE_TRAINING, public_replay=public_replay)
     check_inputs(reviews["train"] + reviews["holdout"], rows)
+    local_count = len(reviews["train"])
+    replay_count = 0
+    if public_replay and any(not any(r.label == "loose_filament" for r in part)
+                             for part in reviews.values()):
+        for row in positive_replay(rows):
+            path = HERE / "skz" / (row["id"] + ".jpg")
+            reviews["train"].append(FileReview("public:" + str(row["group"]), "loose_filament",
+                                               path, row["sha256"]))
+            replay_count += 1
     meta = json.loads((HERE / "results.json").read_text())["lora"]
     source = HERE / "lora.safetensors"
     if digest(source) != meta["sha256"]:
@@ -170,7 +179,8 @@ def run(manifest, output, *, margin=False):
               "parent": meta["sha256"], "threshold": threshold, "epochs": EPOCHS,
               "seed": SEED, "learning_rate": LR, "review_weight": REVIEW_WEIGHT,
               "anchor_weight": ANCHOR_WEIGHT,
-              "local_train_count": len(weights), "local_holdout_count": len(reviews["holdout"]),
+              "local_train_count": local_count, "public_positive_replay": replay_count,
+              "private_holdout_has_tangles": any(r.label == "loose_filament" for r in reviews["holdout"]), "local_holdout_count": len(reviews["holdout"]),
               "models": {}}
     output.mkdir(mode=0o700, parents=True)
     models = {"baseline": baseline}
@@ -222,5 +232,6 @@ if __name__ == "__main__":
     parser.add_argument("manifest", type=Path)
     parser.add_argument("output", type=Path)
     parser.add_argument("--margin", action="store_true", help="also compare a frozen-head adapter offline")
+    parser.add_argument("--public-replay", action="store_true", help="supplement missing tangle groups from public training data")
     args = parser.parse_args()
-    run(args.manifest, args.output, margin=args.margin)
+    run(args.manifest, args.output, margin=args.margin, public_replay=args.public_replay)

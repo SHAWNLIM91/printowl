@@ -31,10 +31,12 @@ class GuardTests(unittest.TestCase):
         return guard.defer(self.store, "device", self.event, self.normal, "i",
                            self.sample(previous), self.sample(9, segment), self.now+timedelta(seconds=age))
 
-    def test_exact_normal_only_before_fixed_deadline(self):
+    def test_exact_normal_throughout_same_print(self):
         with patch.object(guard, "similar", return_value=True):
             self.assertTrue(self.check())
-            self.assertFalse(self.check(age=90))
+            self.assertTrue(self.check(age=90))
+            self.assertTrue(self.check(age=211, previous=3))
+            self.assertTrue(self.check(age=7200))
             self.assertFalse(self.check(previous=-1))
             self.assertFalse(self.check(previous=9))
             self.assertFalse(self.check(segment="B"))
@@ -45,6 +47,39 @@ class GuardTests(unittest.TestCase):
             self.assertFalse(self.check())
             self.store.vision_example.return_value = b"replacement"
             self.assertFalse(self.check())
+
+    def test_late_frames_and_alternate_reference(self):
+        self.store.reviewed_frames.return_value = [b"older"]
+        def compare(ref, frame):
+            return ref == b"older"
+        with patch.object(guard, "similar", side_effect=compare):
+            self.assertIs(guard.decision(self.store, "device", self.event, self.normal, "i",
+                          self.sample(201), self.sample(209), self.now+timedelta(seconds=211)), True)
+        with patch.object(guard, "similar", side_effect=[True,False,False]):
+            self.assertEqual(guard.decision(self.store, "device", self.event, self.normal, "i",
+                             self.sample(201), self.sample(209), self.now+timedelta(seconds=211)), "changed")
+        with patch.object(guard, "similar", side_effect=ValueError):
+            self.assertEqual(guard.decision(self.store, "device", self.event, self.normal, "i",
+                             self.sample(201), self.sample(209), self.now+timedelta(seconds=211)), "unavailable")
+
+    def test_archived_normal_examples_are_scoped_and_deletable(self):
+        db = Store()
+        self.addCleanup(db.close)
+        for i, (job, seg) in enumerate([("job","A"), ("other","A"), ("job","B"), ("job","A")]):
+            buf = self.sample(i).jpeg
+            digest = sha256(buf).hexdigest()
+            at = self.now.isoformat()
+            ident = "alert-" + str(i)
+            db.record_live_vision_alert(job, dict(id=ident, received_at=at, segment=seg,
+                                                  frame_ids=["start",digest]))
+            db.stage_vision_example("p",ident,digest,buf)
+            db.review_vision("p", db.list_events(incident_id=ident)[0], at)
+        def available():
+            return list(db.reviewed_frames("p","job","A","alert-3",7))
+        self.assertEqual(available(), [self.sample(0).jpeg])
+        self.assertEqual(list(db.reviewed_frames("other","job","A","alert-3",7)), [])
+        db.remove_case("p","normal",self.sample(0).frame_id)
+        self.assertEqual(available(), [])
 
     def test_comparison_failure_or_change_allows_alarm(self):
         for results in ([False], [True,False], [ImportError()], [ValueError()]):

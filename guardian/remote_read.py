@@ -248,6 +248,10 @@ def _project_learning(data):
                 summary["last_trained_at"] = when.astimezone(timezone.utc).isoformat(timespec="seconds")
         except (ValueError, OverflowError):
             pass
+    from guardian.store import LEARNING_PLANS
+    plan = data.get("plan")
+    if summary["midnight"] and isinstance(plan, str) and plan in LEARNING_PLANS:
+        summary.update(plan=plan, plan_message=LEARNING_PLANS[plan])
     return {"learning": summary}
 
 

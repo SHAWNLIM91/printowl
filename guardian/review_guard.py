@@ -1,10 +1,10 @@
-"""Bounded recheck for a recently reviewed P1S frame. Never authorizes control."""
+"""Compare two new frames with reviewed examples in the same print segment. Never authorizes control."""
 from datetime import datetime, timezone
 from hashlib import sha256
 
 from print_guardian import timestamp
 
-RECHECK_SECONDS = 90
+MAX_REFERENCES = 8
 
 
 def similar(reference, candidate):
@@ -54,27 +54,46 @@ def similar(reference, candidate):
                 cv2.blur(growth.astype('float32'), (20, 20)).max() <= .18)
 
 
-def defer(store, device, incident, normal, reviewed_id, previous, current, now=None):
+REASONS = {
+    "changed": "새 사진 두 장이 같은 정상 예시와 일치하지 않아 다시 알려요.",
+    "segment": "출력 구간이 달라져 다시 확인이 필요해요.",
+    "evidence": "이전 정상 사진과 비교할 근거가 부족해 다시 알려요.",
+    "unavailable": "정상 사진 비교를 완료하지 못해 다시 알려요.",
+    "other": "앞서 확인한 경고와 다른 종류의 이상이 의심돼요.",
+}
+
+
+def decision(store, device, incident, normal, reviewed_id, previous, current, now=None):
+    """Only literal True defers. A reason code always allows a warning."""
     if not device or not reviewed_id or not previous or not normal or not incident:
-        return False
+        return "evidence"
     try:
         event = incident["detail"]
-        if (incident["incident_id"] != reviewed_id or normal["incident_id"] != reviewed_id
-                or not normal["detail"].get("example_saved")
-                or event.get("finding", "loose_filament") != "loose_filament"
-                or not current.segment or current.segment != event.get("segment")
+        if event.get("finding", "loose_filament") != "loose_filament":
+            return "other"
+        if (not current.segment or current.segment != event.get("segment")
                 or previous.segment != current.segment or previous.job_key != current.job_key
-                or incident["job_key"] != current.job_key or previous.frame_id == current.frame_id):
-            return False
+                or incident["job_key"] != current.job_key):
+            return "segment"
+        if (incident["incident_id"] != reviewed_id or normal["incident_id"] != reviewed_id
+                or not normal["detail"].get("example_saved") or previous.frame_id == current.frame_id):
+            return "evidence"
         at = timestamp(normal["observed_at"])
         first, second = timestamp(previous.received_at), timestamp(current.received_at)
-        now = now or datetime.now(timezone.utc)
-        if not (at < first < second <= now and (now - at).total_seconds() < RECHECK_SECONDS):
-            return False
+        if not at < first < second <= (now or datetime.now(timezone.utc)):
+            return "evidence"
         ref = store.vision_example(device)
         if not ref or sha256(ref).hexdigest() != event["frame_ids"][-1]:
-            return False
-        return similar(ref, previous.jpeg) and similar(ref, current.jpeg)
+            return "evidence"
+        if similar(ref, previous.jpeg) and similar(ref, current.jpeg):
+            return True
+        for older in store.reviewed_frames(device, current.job_key, current.segment, reviewed_id, MAX_REFERENCES - 1):
+            if similar(older, previous.jpeg) and similar(older, current.jpeg):
+                return True
+        return "changed"
     except Exception:
-        # Missing optional dependencies or evidence must never disable the alert path.
-        return False
+        return "unavailable"
+
+
+def defer(*args, **kwargs):
+    return decision(*args, **kwargs) is True

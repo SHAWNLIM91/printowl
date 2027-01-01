@@ -214,6 +214,23 @@ class MaintenanceConflict(ValueError):
     """The maintenance record changed since the editor read it."""
 
 
+LEARNING_PLANS = {
+    "need_normal": "정상으로 확인한 서로 다른 출력 2건이 필요해요.",
+    "public_replay": "엉킴 사례가 부족해 보관된 공개 엉킴 사진을 학습에 함께 사용해요.",
+    "ready": "확인한 출력들을 학습용과 평가용으로 나눕니다.",
+    "memory": "지난 학습은 메모리가 부족해 보류했어요.",
+    "disk": "지난 학습은 저장 공간이 부족해 보류했어요.",
+    "collector": "지난 학습 때 프린터 상태를 확인할 수 없었어요.",
+    "not_idle": "지난 학습 때 출력 완료나 대기를 확인하지 못했어요.",
+    "job_state_not_refreshed": "지난 학습 때 최신 작업 상태를 받지 못했어요.",
+    "busy": "지난 점검 때 이미 학습 중이었어요.",
+    "changed": "학습 중 사진이 변경되어 다음 점검까지 기다려요.",
+    "unchanged": "지난 점검 때 새로 확인한 사진이 없었어요.",
+    "interrupted": "지난 학습은 끝나기 전에 중단됐어요.",
+    "failed": "지난 학습을 완료하지 못했어요. 서버 기록을 확인하세요.",
+}
+
+
 class Store:
     def __init__(self, path=":memory:"):
         self.path = str(path)
@@ -612,6 +629,25 @@ class Store:
             return None
         return row["jpeg"] if hashlib.sha256(row["jpeg"]).hexdigest() == row["frame_id"] else None
 
+    def reviewed_frames(self, device, job, segment, latest, limit):
+        """Load one verified, user-reviewed normal JPEG at a time for this segment."""
+        group = hashlib.sha256((device + "\0" + job).encode()).hexdigest()
+        rows = self._rows(
+            "SELECT c.digest, e.detail FROM vision_cases c JOIN incident_events e "
+            "ON e.incident_id=c.incident_id AND e.kind='vision_live_alert' "
+            "WHERE c.device=? AND c.label='normal' AND c.job_group=? AND e.job_key=? "
+            "AND c.incident_id!=? AND e.source='live-lan' AND length(c.jpeg)<=1048576 "
+            "ORDER BY e.id DESC LIMIT ?", (device, group, job, latest, limit))
+        for row in rows:
+            detail = json.loads(row["detail"])
+            if (detail.get("segment") != segment or detail.get("finding", "loose_filament") != "loose_filament"
+                    or detail["frame_ids"][-1] != row["digest"]):
+                continue
+            image = self._one("SELECT jpeg FROM vision_cases WHERE device=? AND label='normal' "
+                              "AND digest=? AND job_group=?", (device, row["digest"], group))
+            if image and hashlib.sha256(image["jpeg"]).hexdigest() == row["digest"]:
+                yield image["jpeg"]
+
     def vision_example_stage(self, device, incident_id):
         row = self._one("SELECT stage FROM vision_examples WHERE device=? AND incident_id=?",
                         (device, incident_id))
@@ -714,6 +750,19 @@ class Store:
                         return summary
                     summary["last_trained_at"] = completed.astimezone(timezone.utc).isoformat(timespec="seconds")
                 summary["midnight"] = True
+                if meta.get("public_replay") is True:
+                    result = meta.get("result")
+                    # Keep last-run deferrals distinct from eligibility at the next check.
+                    if summary["normal_jobs"] < 2:
+                        summary["plan"] = "need_normal"
+                    elif result in ("memory", "disk", "collector", "not_idle", "job_state_not_refreshed",
+                                    "busy", "changed", "unchanged", "interrupted", "failed"):
+                        summary["plan"] = result
+                    elif summary["loose_filament_jobs"] < 2:
+                        summary["plan"] = "public_replay"
+                    else:
+                        summary["plan"] = "ready"
+                    summary["plan_message"] = LEARNING_PLANS[summary["plan"]]
         except (OSError, KeyError, ValueError, TypeError, OverflowError):
             pass
         return summary

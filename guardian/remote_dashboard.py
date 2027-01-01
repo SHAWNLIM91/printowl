@@ -365,9 +365,9 @@ function renderLearning(summary) {
     stamp.toLocaleString('ko-KR', {year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false}) :
     (summary.midnight ? '아직 없음' : '확인 불가');
   byID('learning-last').textContent = '마지막 학습  ' + when;
-  const jobs = summary.normal_jobs < 2 || summary.loose_filament_jobs < 2 ?
-    ' 서로 다른 출력이 각각 2건 필요해요. 정상 ' + summary.normal_jobs + '건 · 엉킴 ' + summary.loose_filament_jobs + '건.' : '';
-  byID('learning-plan').textContent = (summary.midnight ? '새 자료가 있으면 매일 00:00에 학습합니다.' + jobs + ' ' : '') +
+  const plan = summary.plan_message || '학습 조건은 서버 설정을 확인하세요.';
+  const jobs = ' 정상 ' + summary.normal_jobs + '건 · 엉킴 ' + summary.loose_filament_jobs + '건.';
+  byID('learning-plan').textContent = (summary.midnight ? '매일 00:00에 새 자료를 확인합니다.' + jobs + ' ' + plan + ' ' : '') +
     '일반 실패 사진은 비교에만 사용합니다.';
 }
 

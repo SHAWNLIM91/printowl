@@ -37,7 +37,7 @@ class FileReview:
         return data
 
 
-def load_reviews(path, public_rows, *, lazy=False):
+def load_reviews(path, public_rows, *, lazy=False, public_replay=False):
     """Require a job split and immutable labels. Never infer labels from alert events."""
     rows = json.loads(path.read_text(encoding="utf-8"))
     if not isinstance(rows, list) or not rows:
@@ -71,9 +71,24 @@ def load_reviews(path, public_rows, *, lazy=False):
         case = FileReview(job, row["label"], image, digest, roi) if lazy else Review(job, row["label"], data, roi)
         splits[split].append(case)
     for split, cases in splits.items():
-        if {r.label for r in cases} != set(LABELS):
+        if not set(("normal",) if public_replay else LABELS).issubset(r.label for r in cases):
             raise ValueError(f"Both labels are required in {split}")
     return splits
+
+
+def positive_replay(rows, limit=13):
+    """One positive per public training group. Exclude all evaluation groups."""
+    excluded = {r["group"] for r in rows if r["split"] != "train"}
+    selected = {}
+    for row in rows:
+        if (row["split"] == "train" and row["label"] == "spaghetti"
+                and row["training_eligible"] and row["group"] not in excluded):
+            selected.setdefault(row["group"], row)
+            if len(selected) == limit:
+                break
+    if not selected:
+        raise ValueError("Public training positives unavailable")
+    return list(selected.values())
 
 
 def training_weights(cases):
